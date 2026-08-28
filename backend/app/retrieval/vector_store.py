@@ -126,6 +126,14 @@ class VectorStore:
 
         return matched_chunks
 
+    def get_document_chunks(self, document_id: str) -> List[str]:
+        """Returns list of chunk IDs associated with a specific document_id."""
+        try:
+            res = self.collection.get(where={"document_id": document_id})
+            return res.get("ids", [])
+        except Exception:
+            return []
+
     def delete_document(self, document_id: str):
         try:
             self.collection.delete(where={"document_id": document_id})

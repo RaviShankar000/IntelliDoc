@@ -17,25 +17,43 @@ class ParsedDocument:
         self.pages = pages
         self.metadata = metadata
 
+STANDARD_SECTION_HEADINGS = {
+    'career objective', 'objective', 'professional summary', 'summary', 'profile', 'about me', 'executive summary',
+    'education', 'academic background', 'qualifications', 'educational background', 'academics',
+    'technical skills', 'skills', 'key skills', 'competencies', 'core competencies', 'skills & tools', 'areas of expertise',
+    'experience', 'work experience', 'professional experience', 'employment history', 'internships', 'work history',
+    'projects', 'academic projects', 'personal projects', 'key projects', 'notable projects', 'project work',
+    'certifications', 'certificates', 'courses', 'training', 'licenses',
+    'achievements', 'awards', 'honors', 'publications', 'patents', 'accomplishments',
+    'extracurricular activities', 'extracurricular', 'leadership', 'volunteer', 'volunteering', 'interests', 'declaration'
+}
+
 def extract_headings_from_text(text: str) -> List[str]:
     """
     Extract headings and section titles from text using pattern matching.
-    Looks for section numbers (e.g., '1. EXECUTIVE SUMMARY', 'SECTION 2'), ALL CAPS lines, etc.
+    Recognizes standard section headings (case-insensitive), numbered sections, and ALL CAPS lines.
     """
     headings = []
     lines = text.split('\n')
     heading_patterns = [
-        r'^\d+(\.\d+)*\s+[A-Z0-9\s—\-\:\(\)]+$',  # 1. EXECUTIVE SUMMARY
-        r'^(SECTION|CHAPTER)\s+\d+.*$',           # SECTION 2: FINANCIAL PERFORMANCE
-        r'^[A-Z0-9\s—\-\:]{4,60}$'                 # ALL CAPS HEADINGS
+        r'^\d+(\.\d+)*\s+[A-Za-z0-9\s—\-\:\(\)]+$',   # 1. EXECUTIVE SUMMARY or 1.1 Overview
+        r'^(SECTION|CHAPTER|MODULE|PART)\s+\d+.*$',     # SECTION 2: FINANCIAL PERFORMANCE
+        r'^[A-Z0-9\s—\-\:\(\)]{3,45}$'                 # ALL CAPS HEADINGS
     ]
     
     for line in lines:
         cleaned = line.strip()
         if not cleaned or len(cleaned) < 3 or len(cleaned) > 80:
             continue
+        
+        cleaned_norm = cleaned.lower().strip(':— -#')
+        if cleaned_norm in STANDARD_SECTION_HEADINGS:
+            if cleaned not in headings:
+                headings.append(cleaned)
+            continue
+
         for pat in heading_patterns:
-            if re.match(pat, cleaned):
+            if re.match(pat, cleaned, re.IGNORECASE if 'SECTION' in pat else 0):
                 if cleaned not in headings:
                     headings.append(cleaned)
                 break

@@ -1,6 +1,7 @@
 import uuid
 import datetime
-from typing import List, Optional
+import re
+from typing import List, Optional, Tuple
 from app.ingestion.pdf_parser import ParsedDocument
 from app.models.schemas import DocumentChunk, ChunkingStrategy
 
@@ -36,64 +37,106 @@ class DocumentChunker:
             if not page_text:
                 continue
 
-            current_heading = page.headings[0] if page.headings else None
-
-            # Recursive splitting logic based on paragraphs/sentences
-            paragraphs = page_text.split("\n\n")
-            current_chunk_text = ""
+            page_headings_set = set(page.headings or [])
+            lines = page_text.split('\n')
             
-            for para in paragraphs:
-                para_clean = para.strip()
-                if not para_clean:
+            # Group lines into section blocks
+            sections: List[Tuple[str, List[str]]] = []
+            cur_heading = page.headings[0] if page.headings else f"Page {page.page_number}"
+            cur_lines: List[str] = []
+
+            for line in lines:
+                cleaned_line = line.strip()
+                if not cleaned_line:
                     continue
 
-                # If paragraph itself is longer than chunk_size, split by sentences/spaces
-                if len(para_clean) > self.chunk_size:
-                    sub_parts = self._split_text_by_length(para_clean, self.chunk_size, self.chunk_overlap)
+                if cleaned_line in page_headings_set:
+                    if cur_lines:
+                        sections.append((cur_heading, cur_lines))
+                        cur_lines = []
+                    cur_heading = cleaned_line
+                else:
+                    cur_lines.append(cleaned_line)
+
+            if cur_lines:
+                sections.append((cur_heading, cur_lines))
+
+            # Process each section into appropriately sized chunks
+            for heading, sec_lines in sections:
+                sec_text = "\n".join(sec_lines).strip()
+                if not sec_text:
+                    continue
+
+                # If section text fits within chunk_size, keep as 1 cohesive chunk
+                if len(sec_text) <= self.chunk_size:
+                    chunk_text = f"[{heading.upper()}]\n{sec_text}" if heading and not sec_text.startswith(f"[{heading.upper()}]") else sec_text
+                    chunks.append(DocumentChunk(
+                        chunk_id=f"{document_id}_p{page.page_number}_c{len(chunks)+1}",
+                        document_id=document_id,
+                        document_name=parsed_doc.filename,
+                        page_number=page.page_number,
+                        text=chunk_text.strip(),
+                        section_heading=heading,
+                        char_count=len(chunk_text.strip())
+                    ))
+                else:
+                    # Split longer section along double-newlines or sentences
+                    sub_parts = self._split_text_by_boundaries(sec_text, self.chunk_size, self.chunk_overlap)
                     for sub in sub_parts:
-                        chunk_obj = DocumentChunk(
+                        sub_clean = sub.strip()
+                        if not sub_clean:
+                            continue
+                        chunk_text = f"[{heading.upper()}]\n{sub_clean}" if heading and not sub_clean.startswith(f"[{heading.upper()}]") else sub_clean
+                        chunks.append(DocumentChunk(
                             chunk_id=f"{document_id}_p{page.page_number}_c{len(chunks)+1}",
                             document_id=document_id,
                             document_name=parsed_doc.filename,
                             page_number=page.page_number,
-                            text=sub.strip(),
-                            section_heading=current_heading,
-                            char_count=len(sub.strip())
-                        )
-                        chunks.append(chunk_obj)
-                else:
-                    if len(current_chunk_text) + len(para_clean) + 2 <= self.chunk_size:
-                        if current_chunk_text:
-                            current_chunk_text += "\n\n" + para_clean
-                        else:
-                            current_chunk_text = para_clean
-                    else:
-                        if current_chunk_text:
-                            chunk_obj = DocumentChunk(
-                                chunk_id=f"{document_id}_p{page.page_number}_c{len(chunks)+1}",
-                                document_id=document_id,
-                                document_name=parsed_doc.filename,
-                                page_number=page.page_number,
-                                text=current_chunk_text.strip(),
-                                section_heading=current_heading,
-                                char_count=len(current_chunk_text.strip())
-                            )
-                            chunks.append(chunk_obj)
-                        current_chunk_text = para_clean
-
-            if current_chunk_text:
-                chunk_obj = DocumentChunk(
-                    chunk_id=f"{document_id}_p{page.page_number}_c{len(chunks)+1}",
-                    document_id=document_id,
-                    document_name=parsed_doc.filename,
-                    page_number=page.page_number,
-                    text=current_chunk_text.strip(),
-                    section_heading=current_heading,
-                    char_count=len(current_chunk_text.strip())
-                )
-                chunks.append(chunk_obj)
+                            text=chunk_text.strip(),
+                            section_heading=heading,
+                            char_count=len(chunk_text.strip())
+                        ))
 
         return chunks
+
+    def _split_text_by_boundaries(self, text: str, max_size: int, overlap: int) -> List[str]:
+        """
+        Splits long text along sentence or paragraph boundaries rather than slicing mid-word.
+        """
+        paragraphs = text.split("\n\n")
+        parts: List[str] = []
+        cur_part = ""
+
+        for para in paragraphs:
+            para_clean = para.strip()
+            if not para_clean:
+                continue
+
+            if len(para_clean) <= max_size:
+                if len(cur_part) + len(para_clean) + 2 <= max_size:
+                    cur_part = f"{cur_part}\n\n{para_clean}" if cur_part else para_clean
+                else:
+                    if cur_part:
+                        parts.append(cur_part)
+                    cur_part = para_clean
+            else:
+                # Split large paragraph by sentences
+                sentences = re.split(r'(?<=[.!?])\s+', para_clean)
+                for sent in sentences:
+                    sent_clean = sent.strip()
+                    if not sent_clean:
+                        continue
+                    if len(cur_part) + len(sent_clean) + 1 <= max_size:
+                        cur_part = f"{cur_part} {sent_clean}" if cur_part else sent_clean
+                    else:
+                        if cur_part:
+                            parts.append(cur_part)
+                        cur_part = sent_clean
+
+        if cur_part:
+            parts.append(cur_part)
+
+        return parts if parts else [text[:max_size]]
 
     def _chunk_by_structure(self, document_id: str, parsed_doc: ParsedDocument) -> List[DocumentChunk]:
         """

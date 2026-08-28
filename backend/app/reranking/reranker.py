@@ -1,5 +1,6 @@
 import math
-from typing import List
+import re
+from typing import List, Set
 from app.models.schemas import DocumentChunk
 from app.config import settings
 
@@ -15,36 +16,86 @@ class Reranker:
 
     def rerank(self, query: str, candidate_chunks: List[DocumentChunk], top_k: int = 5) -> List[DocumentChunk]:
         """
-        Reranks candidate chunks by evaluating the joint query-document representation.
+        Reranks candidate chunks by evaluating joint query-document representation,
+        incorporating section structure signals, and removing duplicate content.
         """
         if not candidate_chunks:
             return []
 
+        # Deduplicate incoming candidates by stable key and normalized text hash
+        unique_candidates: List[DocumentChunk] = []
+        seen_keys: Set[tuple] = set()
+        seen_hashes: Set[str] = set()
+
+        for c in candidate_chunks:
+            stable_key = (c.document_id, c.page_number, c.chunk_id)
+            norm_text = re.sub(r'\s+', ' ', (c.text or '').strip().lower())
+            txt_hash = f"{c.document_name}_p{c.page_number}_{hash(norm_text)}"
+
+            if stable_key in seen_keys or txt_hash in seen_hashes:
+                continue
+
+            seen_keys.add(stable_key)
+            seen_hashes.add(txt_hash)
+            unique_candidates.append(c)
+
+        q_lower = query.lower()
+        
+        # Section keywords to look for in query
+        section_intent_boost = {
+            'projects': ['project', 'projects', 'academic project', 'personal project', 'system', 'built'],
+            'technical skills': ['skill', 'skills', 'language', 'languages', 'programming', 'technology', 'technologies', 'stack', 'tools', 'database', 'framework'],
+            'education': ['education', 'college', 'university', 'degree', 'qualification', 'qualifications', 'cgpa', 'gpa', 'b.tech', 'academic'],
+            'experience': ['experience', 'internship', 'intern', 'work', 'employment', 'company', 'role'],
+            'certifications': ['certification', 'certifications', 'certificate', 'course', 'training']
+        }
+
         if self._cross_encoder:
             try:
-                pairs = [[query, c.text] for c in candidate_chunks]
+                pairs = [[query, c.text] for c in unique_candidates]
                 scores = self._cross_encoder.predict(pairs)
-                for chunk, score in zip(candidate_chunks, scores):
-                    chunk.rerank_score = round(float(score), 4)
+                for chunk, score in zip(unique_candidates, scores):
+                    final_score = float(score)
+                    
+                    # Section heading alignment bonus
+                    if chunk.section_heading:
+                        h_lower = chunk.section_heading.lower()
+                        for sec_name, intent_words in section_intent_boost.items():
+                            if any(w in h_lower for w in [sec_name] + intent_words[:2]):
+                                if any(w in q_lower for w in intent_words):
+                                    final_score += 3.5  # Significant boost for exact section match
+                                    break
+                    
+                    chunk.rerank_score = round(final_score, 4)
                 
-                reranked = sorted(candidate_chunks, key=lambda x: x.rerank_score or 0.0, reverse=True)
+                reranked = sorted(unique_candidates, key=lambda x: x.rerank_score or -999.0, reverse=True)
                 return reranked[:top_k]
             except Exception as ex:
                 print(f"[Reranker] Neural prediction error: {ex}. Falling back to internal cross-scorer.")
 
         # Fallback term-density & exact match cross-scorer
-        q_words = [w.lower() for w in query.split() if len(w) > 2]
+        q_words = [w.lower() for w in re.findall(r'[a-zA-Z0-9\-]+', query) if len(w) > 2]
         
-        for chunk in candidate_chunks:
+        for chunk in unique_candidates:
             text_lower = chunk.text.lower()
             match_count = sum(1 for w in q_words if w in text_lower)
             exact_phrase_bonus = 2.0 if query.lower() in text_lower else 0.0
             
-            # Combine RRF score baseline + cross match bonus
+            # Heading bonus
+            heading_bonus = 0.0
+            if chunk.section_heading:
+                h_lower = chunk.section_heading.lower()
+                for sec_name, intent_words in section_intent_boost.items():
+                    if any(w in h_lower for w in [sec_name] + intent_words[:2]):
+                        if any(w in q_lower for w in intent_words):
+                            heading_bonus = 2.5
+                            break
+
+            # Combine RRF score baseline + cross match bonus + heading bonus
             base_score = chunk.rrf_score if chunk.rrf_score else 0.5
             density = match_count / (len(q_words) or 1)
-            final_score = base_score * 0.4 + density * 0.5 + exact_phrase_bonus * 0.1
+            final_score = base_score * 0.3 + density * 0.4 + exact_phrase_bonus * 0.1 + heading_bonus
             chunk.rerank_score = round(final_score, 4)
 
-        reranked = sorted(candidate_chunks, key=lambda x: x.rerank_score or 0.0, reverse=True)
+        reranked = sorted(unique_candidates, key=lambda x: x.rerank_score or -999.0, reverse=True)
         return reranked[:top_k]

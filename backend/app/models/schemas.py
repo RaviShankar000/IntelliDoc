@@ -22,7 +22,9 @@ class DocumentMetadata(BaseModel):
     file_size_bytes: int
     total_pages: int
     chunk_count: int
-    upload_timestamp: str
+    uploaded_at: Optional[str] = None
+    last_used_at: Optional[str] = None
+    upload_timestamp: Optional[str] = None
     indexed: bool = True
     chunking_strategy: ChunkingStrategy = ChunkingStrategy.FIXED_SIZE
     sample_document: bool = False

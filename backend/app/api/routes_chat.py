@@ -138,13 +138,13 @@ def handle_chat_request(request: ChatRequest):
     mode = request.retrieval_mode
 
     if mode == RetrievalMode.BASIC_RAG:
-        return rag_pipeline.run_basic_rag(request)
+        response = rag_pipeline.run_basic_rag(request)
         
     elif mode == RetrievalMode.ADVANCED_RAG:
-        return rag_pipeline.run_advanced_rag(request)
+        response = rag_pipeline.run_advanced_rag(request)
         
     elif mode == RetrievalMode.AGENTIC_RAG:
-        return agentic_graph.run(request)
+        response = agentic_graph.run(request)
         
     elif mode == RetrievalMode.STRUCTURE_AWARE:
         target_doc_id = request.document_ids[0] if request.document_ids else list(DOCUMENT_REGISTRY.keys())[0]
@@ -152,13 +152,22 @@ def handle_chat_request(request: ChatRequest):
         parsed = parse_pdf(Path(meta.file_path))
         hierarchy = structure_retriever.build_hierarchy(parsed, target_doc_id)
         doc_chunks = CHUNK_REGISTRY.get(target_doc_id, active_chunks)
-        return structure_retriever.run_structure_aware_rag(request, hierarchy, doc_chunks)
+        response = structure_retriever.run_structure_aware_rag(request, hierarchy, doc_chunks)
         
     elif mode == RetrievalMode.RLM_MODE:
-        return rlm_explorer.run_rlm_exploration(request, active_chunks)
+        response = rlm_explorer.run_rlm_exploration(request, active_chunks)
 
     else:
-        return rag_pipeline.run_advanced_rag(request)
+        response = rag_pipeline.run_advanced_rag(request)
+
+    # Update last_used_at ONLY for documents that actually contributed to final retrieved context
+    if response and response.retrieved_chunks:
+        used_doc_ids = {c.document_id for c in response.retrieved_chunks if c.document_id}
+        if used_doc_ids:
+            from app.services.cleanup_service import cleanup_manager
+            cleanup_manager.record_document_usage(used_doc_ids)
+
+    return response
 
 @router.post("/stream")
 async def handle_chat_stream(request: ChatRequest):

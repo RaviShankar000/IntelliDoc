@@ -38,6 +38,10 @@ class Settings(BaseModel):
     HYBRID_ALPHA: float = Field(default_factory=lambda: float(os.getenv("HYBRID_ALPHA", "0.5")))
     MAX_AGENT_ITERATIONS: int = Field(default_factory=lambda: int(os.getenv("MAX_AGENT_ITERATIONS", "3")))
     
+    # Document TTL and Inactivity Cleanup Settings
+    DOCUMENT_TTL_SECONDS: int = Field(default_factory=lambda: int(os.getenv("DOCUMENT_TTL_SECONDS", "60")))
+    DOCUMENT_CLEANUP_INTERVAL_SECONDS: int = Field(default_factory=lambda: int(os.getenv("DOCUMENT_CLEANUP_INTERVAL_SECONDS", "15")))
+    
     # Debug & Environment
     DEBUG_MODE: bool = Field(default_factory=lambda: os.getenv("DEBUG_MODE", "True").lower() == "true")
 

@@ -52,6 +52,8 @@ async def upload_document(file: UploadFile = File(...)):
 
         # Strip any internal doc_xxxxxxxx_ prefix from original_name for clean display
         clean_original_name = re.sub(r'^(doc_[0-9a-f]{8,}_)+', '', file.filename)
+        now_utc = datetime.datetime.now(datetime.timezone.utc)
+        now_iso = now_utc.isoformat()
 
         meta = DocumentMetadata(
             id=doc_id,
@@ -61,7 +63,9 @@ async def upload_document(file: UploadFile = File(...)):
             file_size_bytes=len(content),
             total_pages=parsed.total_pages,
             chunk_count=len(chunks),
-            upload_timestamp=datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            uploaded_at=now_iso,
+            last_used_at=None,
+            upload_timestamp=now_utc.strftime("%Y-%m-%d %H:%M:%S"),
             indexed=True,
             chunking_strategy=ChunkingStrategy.FIXED_SIZE,
             sample_document=False
@@ -88,26 +92,13 @@ def delete_document(doc_id: str):
     if doc_id not in DOCUMENT_REGISTRY:
         raise HTTPException(status_code=404, detail="Document not found.")
 
-    meta = DOCUMENT_REGISTRY.pop(doc_id)
-    CHUNK_REGISTRY.pop(doc_id, None)
+    from app.services.cleanup_service import cleanup_manager
+    doc_name = DOCUMENT_REGISTRY[doc_id].original_name
+    success = cleanup_manager.delete_document_by_id(doc_id)
+    if not success:
+        raise HTTPException(status_code=404, detail="Document not found.")
 
-    # Remove from vector store
-    vector_store.delete_document(doc_id)
-
-    # Remove physical file
-    if Path(meta.file_path).exists():
-        try:
-            os.remove(meta.file_path)
-        except Exception:
-            pass
-
-    # Re-index remaining chunks in BM25
-    all_chunks = []
-    for clist in CHUNK_REGISTRY.values():
-        all_chunks.extend(clist)
-    bm25_engine.index_chunks(all_chunks)
-
-    return {"status": "success", "message": f"Document {meta.original_name} deleted."}
+    return {"status": "success", "message": f"Document {doc_name} deleted."}
 
 @router.get("/{doc_id}/chunks", response_model=List[DocumentChunk])
 def get_document_chunks(doc_id: str):

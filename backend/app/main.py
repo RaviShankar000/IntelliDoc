@@ -4,13 +4,16 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.config import settings
 from app.api import routes_documents, routes_chat, routes_retrieval
+from app.services.cleanup_service import cleanup_manager
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Startup Lifespan logic
     print(f"[{settings.PROJECT_NAME}] Starting server...")
+    cleanup_manager.start_worker()
     yield
     # Shutdown Lifespan logic
+    cleanup_manager.stop_worker()
     print(f"[{settings.PROJECT_NAME}] Shutdown complete.")
 
 app = FastAPI(

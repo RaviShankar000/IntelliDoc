@@ -1,5 +1,10 @@
-from typing import List, Dict, Optional
+import re
+from typing import List, Dict, Optional, Set
 from app.models.schemas import DocumentChunk
+
+def _normalize_text(text: str) -> str:
+    """Normalize text for duplicate content detection."""
+    return re.sub(r'\s+', ' ', (text or '').strip().lower())
 
 def reciprocal_rank_fusion(
     vector_results: List[DocumentChunk],
@@ -10,7 +15,7 @@ def reciprocal_rank_fusion(
 ) -> List[DocumentChunk]:
     """
     Combines dense Vector search results and sparse BM25 keyword search results
-    using Reciprocal Rank Fusion (RRF).
+    using Reciprocal Rank Fusion (RRF), while strictly removing duplicate chunks.
     
     RRF_Score(doc) = 1/(k + rank_vector) + 1/(k + rank_bm25)
     """
@@ -46,10 +51,27 @@ def reciprocal_rank_fusion(
     sorted_cids = sorted(rrf_map.keys(), key=lambda x: rrf_map[x], reverse=True)
 
     fused_chunks: List[DocumentChunk] = []
-    for cid in sorted_cids[:top_k]:
+    seen_hashes: Set[str] = set()
+    seen_keys: Set[tuple] = set()
+
+    for cid in sorted_cids:
         ch = chunk_map[cid]
         ch.rrf_score = round(rrf_map[cid], 6)
+        
+        # Deduplication check: stable key + normalized content hash
+        stable_key = (ch.document_id, ch.page_number, ch.chunk_id)
+        norm_txt = _normalize_text(ch.text)
+        txt_hash = f"{ch.document_name}_p{ch.page_number}_{hash(norm_txt)}"
+
+        if stable_key in seen_keys or txt_hash in seen_hashes:
+            continue
+
+        seen_keys.add(stable_key)
+        seen_hashes.add(txt_hash)
         fused_chunks.append(ch)
+
+        if len(fused_chunks) >= top_k:
+            break
 
     if requested_document_ids:
         assert all(ch.document_id in requested_document_ids for ch in fused_chunks), "RRF Fused pool contains unrequested documents"

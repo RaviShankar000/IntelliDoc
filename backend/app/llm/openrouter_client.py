@@ -27,23 +27,28 @@ class OpenRouterLLMClient:
                 []
             )
 
-        # Build context prompt string and citation map
+        # Build context prompt string and deduplicated citation map
         context_blocks = []
         citations: List[Citation] = []
+        seen_citation_keys = set()
         
         for idx, chunk in enumerate(context_chunks, start=1):
             citation_label = f"[{idx}] {chunk.document_name} — Page {chunk.page_number}"
             snippet_text = chunk.compressed_text or chunk.text
             context_blocks.append(f"Source {citation_label}:\n\"\"\"\n{snippet_text}\n\"\"\"")
             
-            citations.append(Citation(
-                citation_id=idx,
-                document_id=chunk.document_id,
-                document_name=chunk.document_name,
-                page_number=chunk.page_number,
-                snippet=snippet_text[:250] + ("..." if len(snippet_text) > 250 else ""),
-                confidence="High" if (chunk.rerank_score or 0) > 0.5 else "Medium"
-            ))
+            norm_snip = " ".join(snippet_text[:120].lower().split())
+            cite_key = (chunk.document_id, chunk.page_number, norm_snip)
+            if cite_key not in seen_citation_keys:
+                seen_citation_keys.add(cite_key)
+                citations.append(Citation(
+                    citation_id=len(citations) + 1,
+                    document_id=chunk.document_id,
+                    document_name=chunk.document_name,
+                    page_number=chunk.page_number,
+                    snippet=snippet_text[:250] + ("..." if len(snippet_text) > 250 else ""),
+                    confidence="High" if (chunk.rerank_score or 0) > 0.5 else "Medium"
+                ))
 
         joined_context = "\n\n".join(context_blocks)
 
@@ -129,7 +134,7 @@ class OpenRouterLLMClient:
         snippet = top_chunk.compressed_text or top_chunk.text
 
         # Check if subject keywords are missing from context
-        for keyword in ["attendance", "skills", "revenue"]:
+        for keyword in ["attendance", "revenue"]:
             if keyword in q_lower and keyword not in full_corpus:
                 return f"I couldn't find enough information in {top_chunk.document_name} to answer this question."
 
@@ -137,7 +142,41 @@ class OpenRouterLLMClient:
             if not any(name in full_corpus for name in ["rajendra", "prasad", "radhakrishnan", "abdul kalam", "nehru"]):
                 return f"I couldn't find enough information about {query} in the uploaded documents."
 
-        if "revenue" in q_lower or "quarter" in q_lower or "q3" in q_lower or "q1" in q_lower:
+        if "project" in q_lower:
+            # Filter and collect all project-related chunks
+            project_chunks = [c for c in context_chunks if "project" in (c.section_heading or "").lower() or "project" in (c.text or "").lower()]
+            active_chunks = project_chunks if project_chunks else context_chunks
+            
+            project_items = []
+            for idx, c in enumerate(active_chunks, start=1):
+                clean_text = re.sub(r'^\[.*?\]\n', '', (c.compressed_text or c.text).strip()).strip()
+                project_items.append(f"**From {c.document_name} (Page {c.page_number})**:\n{clean_text} [{idx}]")
+            
+            return "Based on the uploaded document, here are the projects mentioned:\n\n" + "\n\n".join(project_items)
+
+        elif "skill" in q_lower or "language" in q_lower or "technolog" in q_lower or "tool" in q_lower:
+            skill_chunks = [c for c in context_chunks if "skill" in (c.section_heading or "").lower() or "skill" in (c.text or "").lower()]
+            active_chunks = skill_chunks if skill_chunks else context_chunks
+            
+            skill_items = []
+            for idx, c in enumerate(active_chunks, start=1):
+                clean_text = re.sub(r'^\[.*?\]\n', '', (c.compressed_text or c.text).strip()).strip()
+                skill_items.append(f"**From {c.document_name} (Page {c.page_number})**:\n{clean_text} [{idx}]")
+            
+            return "Based on the uploaded document, here are the technical skills and technologies mentioned:\n\n" + "\n\n".join(skill_items)
+
+        elif "education" in q_lower or "qualification" in q_lower or "degree" in q_lower or "college" in q_lower or "university" in q_lower:
+            edu_chunks = [c for c in context_chunks if "education" in (c.section_heading or "").lower() or "academic" in (c.section_heading or "").lower() or "college" in (c.text or "").lower()]
+            active_chunks = edu_chunks if edu_chunks else context_chunks
+            
+            edu_items = []
+            for idx, c in enumerate(active_chunks, start=1):
+                clean_text = re.sub(r'^\[.*?\]\n', '', (c.compressed_text or c.text).strip()).strip()
+                edu_items.append(f"**From {c.document_name} (Page {c.page_number})**:\n{clean_text} [{idx}]")
+            
+            return "Based on the uploaded document, here is the education and qualification details:\n\n" + "\n\n".join(edu_items)
+
+        elif "revenue" in q_lower or "quarter" in q_lower or "q3" in q_lower or "q1" in q_lower:
             rev_matches = re.findall(r'(\$?[\d\.]+\s*(?:million|billion|%|dollars)?)', snippet, re.IGNORECASE)
             answer_parts = [
                 f"Based on the analysis of **{top_chunk.document_name}** (Page {top_chunk.page_number}), ",
@@ -160,9 +199,10 @@ class OpenRouterLLMClient:
         
         else:
             # Generic fallback: Context chunks have already passed the relevance gate.
+            clean_snippet = re.sub(r'^\[.*?\]\n', '', snippet.strip()).strip()
             return (
                 f"Based on **{top_chunk.document_name}** (Page {top_chunk.page_number}):\n\n"
-                f"\"{snippet.strip()}\"\n\n"
+                f"\"{clean_snippet}\"\n\n"
                 f"Source: [1]"
             )
 

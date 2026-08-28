@@ -16,6 +16,29 @@ from app.rag.relevance_gate import select_relevant_evidence, insufficient_answer
 from app.llm import OpenRouterLLMClient
 from app.config import settings
 
+def _deduplicate_chunks(chunks: List[DocumentChunk]) -> List[DocumentChunk]:
+    """
+    Strictly deduplicates chunks by unique ID, stable key tuple, and normalized text hash.
+    Ensures that identical or near-identical text from same or duplicate document uploads is not repeated.
+    """
+    unique_list: List[DocumentChunk] = []
+    seen_keys = set()
+    seen_hashes = set()
+
+    for c in chunks:
+        stable_key = (c.document_id, c.page_number, c.chunk_id)
+        norm_text = " ".join((c.compressed_text or c.text or "").strip().lower().split())
+        txt_hash = f"{c.document_name}_p{c.page_number}_{hash(norm_text)}"
+
+        if stable_key in seen_keys or txt_hash in seen_hashes:
+            continue
+
+        seen_keys.add(stable_key)
+        seen_hashes.add(txt_hash)
+        unique_list.append(c)
+
+    return unique_list
+
 class RAGPipeline:
     def __init__(
         self,
@@ -44,6 +67,7 @@ class RAGPipeline:
             top_k=request.top_k,
             document_ids=request.document_ids
         )
+        vector_chunks = _deduplicate_chunks(vector_chunks)
         if settings.DEBUG_MODE:
             print(f"[VECTOR SEARCH] query={request.query!r} candidates={len(vector_chunks)}")
             for c in vector_chunks[:5]:
@@ -63,6 +87,7 @@ class RAGPipeline:
         relevant_chunks = select_relevant_evidence(
             request.query, reranked, self.reranker, user_scoped=request.user_scoped
         )
+        relevant_chunks = _deduplicate_chunks(relevant_chunks)
 
         if not relevant_chunks:
             elapsed_ms = round((time.time() - start_time) * 1000, 2)
@@ -119,7 +144,7 @@ class RAGPipeline:
     def run_advanced_rag(self, request: ChatRequest) -> ChatResponse:
         """
         Advanced RAG pipeline:
-        Query Transform -> Vector + BM25 Hybrid (RRF) -> Reranking -> Context Compression -> LLM -> Verification.
+        Query Transform -> Vector + BM25 Hybrid (RRF) -> Deduplicate -> Reranking -> Context Compression -> LLM -> Verification.
         """
         start_time = time.time()
         trace_steps: List[RetrievalTraceStep] = []
@@ -139,6 +164,7 @@ class RAGPipeline:
             top_k=20,
             document_ids=request.document_ids
         )
+        vector_chunks = _deduplicate_chunks(vector_chunks)
         print(f"[VECTOR SEARCH]\n{len(vector_chunks)} candidates")
         trace_steps.append(RetrievalTraceStep(
             step_number=2,
@@ -153,6 +179,7 @@ class RAGPipeline:
             top_k=20,
             document_ids=request.document_ids
         )
+        bm25_chunks = _deduplicate_chunks(bm25_chunks)
         print(f"[BM25]\n{len(bm25_chunks)} candidates")
         trace_steps.append(RetrievalTraceStep(
             step_number=3,
@@ -161,13 +188,14 @@ class RAGPipeline:
             detail={"bm25_candidates": len(bm25_chunks)}
         ))
 
-        # Step 4: Reciprocal Rank Fusion (RRF)
+        # Step 4: Reciprocal Rank Fusion (RRF) with deduplication
         fused_chunks = reciprocal_rank_fusion(
             vector_results=vector_chunks,
             bm25_results=bm25_chunks,
             top_k=25,
             requested_document_ids=request.document_ids
         )
+        fused_chunks = _deduplicate_chunks(fused_chunks)
         print(f"[RRF]\n{len(fused_chunks)} candidates")
         trace_steps.append(RetrievalTraceStep(
             step_number=4,
@@ -177,7 +205,6 @@ class RAGPipeline:
         ))
 
         # Step 5: Cross-Encoder Reranking + relevance gate
-        # Top-K retrieval is not evidence. Only semantically relevant chunks become context.
         top_k_rerank = min(request.top_k, len(fused_chunks))
         reranked_chunks = self.reranker.rerank(
             query=transformed_query,
@@ -195,6 +222,7 @@ class RAGPipeline:
         reranked_chunks = select_relevant_evidence(
             transformed_query, reranked_chunks, self.reranker, user_scoped=request.user_scoped
         )
+        reranked_chunks = _deduplicate_chunks(reranked_chunks)
 
         print(f"[RERANK]\n{len(reranked_chunks)} candidates")
         if request.document_ids:
@@ -205,7 +233,7 @@ class RAGPipeline:
         trace_steps.append(RetrievalTraceStep(
             step_number=5,
             title="Cross-Encoder Reranking",
-            description=f"Reranked fused pool to top {len(reranked_chunks)} high-relevance chunks.",
+            description=f"Reranked fused pool to top {len(reranked_chunks)} high-relevance unique chunks.",
             detail={"top_reranked_count": len(reranked_chunks)}
         ))
 
@@ -225,10 +253,11 @@ class RAGPipeline:
                 query=transformed_query,
                 chunks=reranked_chunks
             )
+            compressed_chunks = _deduplicate_chunks(compressed_chunks)
             trace_steps.append(RetrievalTraceStep(
                 step_number=6,
                 title="Contextual Compression",
-                description=f"Stripped non-essential text sentences, leaving focused evidence.",
+                description=f"Stripped non-essential text sentences, leaving focused unique evidence.",
                 detail={"compressed_chunks_count": len(compressed_chunks)}
             ))
 
