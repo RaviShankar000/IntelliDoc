@@ -4,13 +4,6 @@ import MessageBubble from './MessageBubble';
 import { sendChatMessage } from '../services/api';
 import { ArrowUp, Loader2 } from 'lucide-react';
 
-const DEMO_QUESTIONS = [
-  'What is the minimum attendance requirement?',
-  'What is mentioned about AI Native development?',
-  'What projects are mentioned in the CV?',
-  'What are the key points from the document?',
-];
-
 export default function ChatInterface() {
   const {
     messages,
@@ -77,26 +70,11 @@ export default function ChatInterface() {
 
         {messages.length === 0 ? (
           /* ── Welcome / Landing Screen ── */
-          <div className="h-full flex flex-col justify-center items-start max-w-xl mx-auto py-12">
-            <h2 className="text-2xl font-medium text-[#ECECEC] mb-1">IntelliDoc</h2>
-            <p className="text-sm text-[#B4B4B4] mb-8">
-              Ask questions about your uploaded PDF documents.
+          <div className="h-full flex flex-col justify-center items-center text-center max-w-xl mx-auto py-12">
+            <h2 className="text-2xl font-medium text-[#ECECEC] mb-2">IntelliDoc</h2>
+            <p className="text-sm text-[#8E8E8E] max-w-md">
+              Upload PDF documents and ask questions to get grounded answers with source citations.
             </p>
-
-            <div className="w-full space-y-2">
-              <span className="text-[11px] font-medium text-[#8E8E8E] uppercase tracking-wider block mb-2">
-                TRY ASKING
-              </span>
-              {DEMO_QUESTIONS.map((q, idx) => (
-                <button
-                  key={idx}
-                  onClick={() => handleSend(q)}
-                  className="w-full text-left px-4 py-3 rounded-lg border border-[#424242] hover:border-[#606060] bg-[#212121] hover:bg-[#2A2A2A] text-xs text-[#ECECEC] transition-colors block"
-                >
-                  "{q}"
-                </button>
-              ))}
-            </div>
           </div>
         ) : (
           messages.map((msg) => <MessageBubble key={msg.id} message={msg} />)
