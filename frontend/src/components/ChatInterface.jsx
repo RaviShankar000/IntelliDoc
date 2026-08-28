@@ -15,15 +15,22 @@ export default function ChatInterface() {
   } = useApp();
 
   const [inputQuery, setInputQuery] = useState('');
-  const messagesEndRef = useRef(null);
+  const lastUserRef = useRef(null);
+  const messagesContainerRef = useRef(null);
 
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  };
+  const lastUserIndex = messages.reduce(
+    (lastIdx, msg, idx) => (msg.sender === 'user' ? idx : lastIdx),
+    -1
+  );
 
   useEffect(() => {
-    scrollToBottom();
-  }, [messages, isLoading]);
+    if (messages.length === 0) return;
+
+    // Smoothly scroll the latest question into view at the top without clipping it
+    if (lastUserRef.current) {
+      lastUserRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [messages.length, isLoading]);
 
   const handleSend = async (queryToSend) => {
     const q = (queryToSend || inputQuery).trim();
@@ -66,7 +73,10 @@ export default function ChatInterface() {
   return (
     <div className="flex-1 flex flex-col h-full bg-[#212121] overflow-hidden relative text-[#ECECEC]">
       {/* Messages Area */}
-      <div className="flex-1 overflow-y-auto p-6 space-y-6 max-w-3xl w-full mx-auto">
+      <div
+        ref={messagesContainerRef}
+        className="flex-1 overflow-y-auto p-6 space-y-6 max-w-3xl w-full mx-auto"
+      >
 
         {messages.length === 0 ? (
           /* ── Welcome / Landing Screen ── */
@@ -77,7 +87,14 @@ export default function ChatInterface() {
             </p>
           </div>
         ) : (
-          messages.map((msg) => <MessageBubble key={msg.id} message={msg} />)
+          messages.map((msg, idx) => (
+            <MessageBubble
+              key={msg.id}
+              message={msg}
+              isLastUser={idx === lastUserIndex}
+              userRef={lastUserRef}
+            />
+          ))
         )}
 
         {/* Loading Indicator */}
@@ -87,8 +104,6 @@ export default function ChatInterface() {
             <span>Searching documents...</span>
           </div>
         )}
-
-        <div ref={messagesEndRef} />
       </div>
 
       {/* Input Bar */}

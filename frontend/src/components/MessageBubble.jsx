@@ -2,15 +2,18 @@ import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { ChevronDown, ChevronUp, Check, AlertCircle } from 'lucide-react';
 
-export default function MessageBubble({ message }) {
+export default function MessageBubble({ message, isLastUser, userRef }) {
   const { setSelectedCitation } = useApp();
   const [showChunks, setShowChunks] = useState(false);
 
   // ── User message ──
   if (message.sender === 'user') {
     return (
-      <div className="flex justify-end mb-4">
-        <div className="bg-[#2F2F2F] text-[#ECECEC] px-4 py-2.5 rounded-2xl text-xs max-w-2xl leading-relaxed">
+      <div
+        ref={isLastUser ? userRef : null}
+        className="flex justify-end mb-6 pt-2 scroll-mt-6"
+      >
+        <div className="bg-[#2F2F2F] text-[#ECECEC] border border-[#424242] px-4 py-3 rounded-2xl text-xs max-w-2xl leading-relaxed shadow-sm">
           {message.text}
         </div>
       </div>
