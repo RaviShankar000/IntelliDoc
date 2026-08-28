@@ -30,7 +30,11 @@ cors_origins = [
     "http://localhost:5174",
     "http://127.0.0.1:5174",
     "http://localhost:3000",
-    "http://127.0.0.1:3000"
+    "http://127.0.0.1:3000",
+    "https://intellidoc-rag.vercel.app",
+    "https://intellidoc-ai.vercel.app",
+    "https://intellidoc-demo.vercel.app",
+    "https://intellidoc-rag-demo.vercel.app",
 ]
 
 frontend_url = os.getenv("FRONTEND_URL")
@@ -50,7 +54,8 @@ if allowed_origins_env:
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"] if "*" in cors_origins or os.getenv("ALLOW_ALL_CORS", "False").lower() == "true" else cors_origins,
-    allow_credentials=True if "*" not in cors_origins else False,
+    allow_origin_regex=r"https://.*\.vercel\.app",
+    allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
