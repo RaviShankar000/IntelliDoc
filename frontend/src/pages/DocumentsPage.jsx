@@ -74,7 +74,7 @@ export default function DocumentsPage() {
 
         <label className="cursor-pointer inline-flex items-center gap-2 px-3.5 py-2 bg-[#FFFFFF] hover:bg-[#E5E5E5] text-[#171717] font-medium text-xs rounded-md transition-colors">
           {isUploading ? <Loader2 className="w-3.5 h-3.5 animate-spin text-[#171717]" /> : null}
-          <span>{isUploading ? 'Uploading...' : 'Upload PDF'}</span>
+          <span>{isUploading ? 'Parsing & Indexing PDF...' : 'Upload PDF'}</span>
           <input type="file" accept=".pdf" onChange={handleFileUpload} disabled={isUploading} className="hidden" />
         </label>
 

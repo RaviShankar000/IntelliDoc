@@ -16,14 +16,26 @@ class LocalEmbedder:
         self.model_name = model_name
         self._st_model = None
         try:
+            import torch
             from sentence_transformers import SentenceTransformer
+            if hasattr(torch, 'set_num_threads'):
+                torch.set_num_threads(min(4, torch.get_num_threads()))
             self._st_model = SentenceTransformer(model_name)
+            # Warm up model so first user upload avoids cold-start latency
+            self._st_model.encode(["warmup text"], show_progress_bar=False, convert_to_numpy=True)
         except Exception as e:
             print(f"[VectorStore] SentenceTransformer init warning: {e}. Using deterministic feature encoder.")
 
-    def embed_texts(self, texts: List[str]) -> List[List[float]]:
+    def embed_texts(self, texts: List[str], batch_size: int = 128) -> List[List[float]]:
+        if not texts:
+            return []
         if self._st_model:
-            embeddings = self._st_model.encode(texts, convert_to_numpy=True)
+            embeddings = self._st_model.encode(
+                texts,
+                batch_size=batch_size,
+                show_progress_bar=False,
+                convert_to_numpy=True
+            )
             return embeddings.tolist()
         
         # Fallback deterministic bag-of-words / hash embedding generator (dim=384)
@@ -72,14 +84,20 @@ class VectorStore:
             for c in chunks
         ]
         
-        embeddings = self.embedder.embed_texts(texts)
+        # Optimized batch embedding generation
+        embeddings = self.embedder.embed_texts(texts, batch_size=128)
         
-        self.collection.upsert(
-            ids=ids,
-            documents=texts,
-            embeddings=embeddings,
-            metadatas=metadatas
-        )
+        # Batch ChromaDB upsert in chunks of 500 to stay within ChromaDB limit (max 5461)
+        # and maximize SQLite/HNSW write throughput
+        batch_size = 500
+        for i in range(0, len(chunks), batch_size):
+            end = i + batch_size
+            self.collection.upsert(
+                ids=ids[i:end],
+                documents=texts[i:end],
+                embeddings=embeddings[i:end],
+                metadatas=metadatas[i:end]
+            )
 
     def search(self, query: str, top_k: int = 20, document_ids: Optional[List[str]] = None) -> List[DocumentChunk]:
         if self.collection.count() == 0:
