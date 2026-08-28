@@ -11,7 +11,7 @@ function MainLayout() {
   const { activeTab } = useApp();
 
   return (
-    <div className="flex h-screen bg-dark-bg text-slate-100 overflow-hidden font-sans">
+    <div className="flex h-screen bg-[#f9fafb] text-gray-900 overflow-hidden font-sans">
       {/* Left Sidebar */}
       <Sidebar />
 
@@ -19,11 +19,11 @@ function MainLayout() {
       <div className="flex-1 flex flex-col h-screen overflow-hidden min-w-0">
         <Header />
 
-        <main className="flex-1 flex overflow-hidden min-h-0">
+        <main className="flex-1 flex overflow-hidden min-h-0 bg-white">
           {activeTab === 'chat' && <ChatInterface />}
           {activeTab === 'documents' && <DocumentsPage />}
 
-          {/* Right Retrieval Trace Panel — visible during Chat */}
+          {/* Right RAG Pipeline Trace Panel */}
           {activeTab === 'chat' && <RetrievalTrace />}
         </main>
       </div>

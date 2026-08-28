@@ -1,6 +1,6 @@
 import React from 'react';
 import { useApp } from '../context/AppContext';
-import { MessageSquare, Folder, Sparkles, Plus, FileText, Database, BookOpen } from 'lucide-react';
+import { MessageSquare, Folder, Plus, FileText } from 'lucide-react';
 
 export default function Sidebar() {
   const {
@@ -13,11 +13,6 @@ export default function Sidebar() {
     setActiveTrace,
   } = useApp();
 
-  const navItems = [
-    { id: 'chat', label: 'RAG Chat', icon: MessageSquare },
-    { id: 'documents', label: 'Document Library', icon: Folder, count: documents.length },
-  ];
-
   const handleNewChat = () => {
     setMessages([]);
     setActiveTrace(null);
@@ -25,104 +20,97 @@ export default function Sidebar() {
   };
 
   return (
-    <aside className="w-64 bg-dark-sidebar border-r border-dark-border flex flex-col h-screen select-none">
+    <aside className="w-64 bg-white border-r border-gray-200 flex flex-col h-screen select-none shrink-0">
       {/* Brand Header */}
-      <div className="p-4 border-b border-dark-border flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-lg bg-gradient-to-tr from-blue-600 via-indigo-600 to-cyan-400 flex items-center justify-center shadow-lg shadow-indigo-500/20">
-            <BookOpen className="w-5 h-5 text-white" />
-          </div>
-          <div>
-            <h1 className="font-bold text-slate-100 tracking-tight text-base leading-none">IntelliDoc</h1>
-            <span className="text-[10px] font-medium text-cyan-400 tracking-wider uppercase">RAG Document Assistant</span>
-          </div>
-        </div>
+      <div className="p-4 border-b border-gray-200">
+        <h1 className="font-semibold text-gray-900 text-lg tracking-tight leading-tight">IntelliDoc</h1>
+        <p className="text-xs text-gray-500 mt-0.5">RAG Document Assistant</p>
       </div>
 
       {/* New Chat Button */}
       <div className="p-3">
         <button
           onClick={handleNewChat}
-          className="w-full flex items-center justify-center gap-2 py-2.5 px-4 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white rounded-lg font-medium text-sm transition-all duration-150 shadow-md shadow-blue-500/10 active:scale-[0.98]"
+          className="w-full flex items-center justify-center gap-2 py-2 px-3 bg-gray-900 hover:bg-gray-800 text-white rounded-md font-medium text-sm transition-colors"
         >
           <Plus className="w-4 h-4" />
           <span>New Chat</span>
         </button>
       </div>
 
-      {/* Main Navigation */}
-      <nav className="px-3 py-2 space-y-1">
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          const isActive = activeTab === item.id;
-          return (
-            <button
-              key={item.id}
-              onClick={() => setActiveTab(item.id)}
-              className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-150 ${
-                isActive
-                  ? 'bg-blue-600/15 text-blue-400 border border-blue-500/30'
-                  : 'text-slate-400 hover:text-slate-200 hover:bg-dark-hover/60'
-              }`}
-            >
-              <div className="flex items-center gap-2.5">
-                <Icon className={`w-4 h-4 ${isActive ? 'text-blue-400' : 'text-slate-400'}`} />
-                <span>{item.label}</span>
-              </div>
-              {item.count !== undefined && (
-                <span className="px-2 py-0.5 text-xs font-semibold rounded-full bg-slate-800 text-slate-300 border border-slate-700">
-                  {item.count}
-                </span>
-              )}
-            </button>
-          );
-        })}
+      {/* Navigation */}
+      <nav className="px-3 py-1 space-y-1">
+        <button
+          onClick={() => setActiveTab('chat')}
+          className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-md text-sm font-medium transition-colors ${
+            activeTab === 'chat'
+              ? 'bg-gray-100 text-gray-900 font-semibold'
+              : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900'
+          }`}
+        >
+          <MessageSquare className="w-4 h-4 text-gray-500" />
+          <span>RAG Chat</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('documents')}
+          className={`w-full flex items-center justify-between px-3 py-2 rounded-md text-sm font-medium transition-colors ${
+            activeTab === 'documents'
+              ? 'bg-gray-100 text-gray-900 font-semibold'
+              : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900'
+          }`}
+        >
+          <div className="flex items-center gap-2.5">
+            <Folder className="w-4 h-4 text-gray-500" />
+            <span>Document Library</span>
+          </div>
+          {documents.length > 0 && (
+            <span className="text-xs text-gray-500 font-normal">
+              {documents.length}
+            </span>
+          )}
+        </button>
       </nav>
 
-      {/* Uploaded Documents Quick List */}
-      <div className="flex-1 overflow-y-auto px-3 py-3 border-t border-dark-border mt-2">
-        <div className="flex items-center justify-between mb-2 px-1">
-          <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Uploaded Documents</span>
-          <Database className="w-3.5 h-3.5 text-slate-500" />
+      {/* Uploaded Documents List */}
+      <div className="flex-1 overflow-y-auto px-3 py-3 border-t border-gray-200 mt-2">
+        <div className="text-xs font-semibold text-gray-500 uppercase tracking-wider px-2 mb-2">
+          Uploaded Documents
         </div>
 
         <div className="space-y-1">
-          {documents.map((doc) => (
-            <button
-              key={doc.id}
-              onClick={() => setSelectedDocId(doc.id)}
-              className={`w-full flex items-center justify-between text-left p-2 rounded-md text-xs transition-all ${
-                selectedDocId === doc.id
-                  ? 'bg-indigo-950/40 text-indigo-300 border border-indigo-500/30 font-medium'
-                  : 'text-slate-400 hover:bg-dark-hover/50 hover:text-slate-300'
-              }`}
-            >
-              <div className="flex items-center gap-2 truncate">
-                <FileText className="w-3.5 h-3.5 shrink-0 text-slate-400" />
-                <span className="truncate">{doc.original_name}</span>
-              </div>
-              <span className="text-[10px] text-slate-500 shrink-0 ml-1">{doc.total_pages}p</span>
-            </button>
-          ))}
+          {documents.map((doc) => {
+            const isSelected = selectedDocId === doc.id;
+            return (
+              <button
+                key={doc.id}
+                onClick={() => setSelectedDocId(isSelected ? null : doc.id)}
+                className={`w-full flex items-center justify-between text-left px-2.5 py-1.5 rounded-md text-xs transition-colors ${
+                  isSelected
+                    ? 'bg-blue-50 text-blue-700 font-medium border border-blue-200'
+                    : 'text-gray-700 hover:bg-gray-100'
+                }`}
+                title={doc.original_name}
+              >
+                <div className="flex items-center gap-2 truncate">
+                  <span className="text-sm">📄</span>
+                  <span className="truncate">{doc.original_name}</span>
+                </div>
+                <span className="text-[11px] text-gray-400 shrink-0 ml-1.5">{doc.total_pages}p</span>
+              </button>
+            );
+          })}
 
           {documents.length === 0 && (
-            <p className="text-xs text-slate-500 italic p-2">No documents uploaded yet</p>
+            <p className="text-xs text-gray-400 px-2 py-1.5 italic">No documents uploaded</p>
           )}
         </div>
       </div>
 
-      {/* RAG Pipeline Info Footer */}
-      <div className="p-3 border-t border-dark-border bg-dark-bg/60">
-        <div className="text-xs text-slate-500 space-y-0.5">
-          <div className="flex items-center gap-1.5">
-            <span className="w-1.5 h-1.5 rounded-full bg-cyan-400"></span>
-            <span>Embeddings → ChromaDB → LLM</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-            <span>OpenRouter · Grounded Answers</span>
-          </div>
-        </div>
+      {/* Footer Info */}
+      <div className="p-3 border-t border-gray-200 bg-gray-50 text-[11px] text-gray-500 space-y-1">
+        <div>Vector Search · ChromaDB · LLM</div>
+        <div className="text-gray-400">Grounded with Page Citations</div>
       </div>
     </aside>
   );
