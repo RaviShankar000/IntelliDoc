@@ -67,7 +67,8 @@ def create_mock_document(
     return meta
 
 def test_1_upload_document_metadata():
-    """TEST 1: Upload document -> uploaded_at exists, last_used_at is NULL."""
+    """TEST 1: Upload document -> uploaded_at exists, last_used_at is NULL, default TTL is 600s."""
+    assert settings.DOCUMENT_TTL_SECONDS == 600
     t0 = datetime.datetime(2026, 8, 28, 10, 0, 0, tzinfo=datetime.timezone.utc)
     meta = create_mock_document("doc_1", "test.pdf", "Sample text", uploaded_at=t0)
     
@@ -75,22 +76,22 @@ def test_1_upload_document_metadata():
     assert meta.last_used_at is None
     assert DOCUMENT_REGISTRY["doc_1"].last_used_at is None
 
-def test_2_never_used_document_expiration():
-    """TEST 2: Never-used document -> simulate time > 60s -> document is deleted."""
+def test_2_never_used_document_expiration_600s():
+    """TEST 2: Never-used document -> simulate time > 600s -> document is deleted."""
     mgr = DocumentCleanupManager()
     t0 = datetime.datetime(2026, 8, 28, 10, 0, 0, tzinfo=datetime.timezone.utc)
     meta = create_mock_document("doc_exp", "expired.pdf", "Text in expired document", uploaded_at=t0)
     
-    # At T0 + 30s: document should still exist
-    t_30 = t0 + datetime.timedelta(seconds=30)
-    deleted = mgr.check_and_cleanup_expired(now=t_30, ttl_seconds=60)
+    # At T0 + 300s (5 minutes): document should still exist
+    t_300 = t0 + datetime.timedelta(seconds=300)
+    deleted = mgr.check_and_cleanup_expired(now=t_300, ttl_seconds=600)
     assert len(deleted) == 0
     assert "doc_exp" in DOCUMENT_REGISTRY
     assert Path(meta.file_path).exists()
     
-    # At T0 + 61s: document should be expired and deleted
-    t_61 = t0 + datetime.timedelta(seconds=61)
-    deleted = mgr.check_and_cleanup_expired(now=t_61, ttl_seconds=60)
+    # At T0 + 601s (10 minutes + 1s): document should be expired and deleted
+    t_601 = t0 + datetime.timedelta(seconds=601)
+    deleted = mgr.check_and_cleanup_expired(now=t_601, ttl_seconds=600)
     assert "doc_exp" in deleted
     assert "doc_exp" not in DOCUMENT_REGISTRY
     assert "doc_exp" not in CHUNK_REGISTRY
@@ -120,60 +121,63 @@ def test_3_document_used_updates_last_used_at():
     used_dt = parse_iso_datetime(DOCUMENT_REGISTRY["doc_cv"].last_used_at)
     assert used_dt is not None
 
-def test_4_used_document_survives_past_upload_ttl():
-    """TEST 4: Upload at 10:00:00, use at 10:00:30 -> at 10:01:00 document still exists."""
+def test_4_used_document_survives_past_upload_ttl_600s():
+    """TEST 4: Upload at 10:00:00, use at 10:08:00 (480s) -> at 10:12:00 (720s from upload, 240s from use) document still exists."""
     mgr = DocumentCleanupManager()
     t0 = datetime.datetime(2026, 8, 28, 10, 0, 0, tzinfo=datetime.timezone.utc)
     create_mock_document("doc_live", "active.pdf", "Sample active document content", uploaded_at=t0)
     
-    # Used at 10:00:30
-    t_used = t0 + datetime.timedelta(seconds=30)
+    # Used at 10:08:00 (480s)
+    t_used = t0 + datetime.timedelta(seconds=480)
     mgr.record_document_usage(["doc_live"], timestamp=t_used)
     
-    # At 10:01:00 (60s from upload, but only 30s from last use)
-    t_check = t0 + datetime.timedelta(seconds=60)
-    deleted = mgr.check_and_cleanup_expired(now=t_check, ttl_seconds=60)
+    # At 10:12:00 (720s from upload, but only 240s from last use)
+    t_check = t0 + datetime.timedelta(seconds=720)
+    deleted = mgr.check_and_cleanup_expired(now=t_check, ttl_seconds=600)
     assert len(deleted) == 0
     assert "doc_live" in DOCUMENT_REGISTRY
 
-def test_5_document_expires_after_last_use():
-    """TEST 5: Used at 10:00:30 -> at 10:01:31 (61s after last use) document is deleted."""
+def test_5_document_expires_600s_after_last_use():
+    """TEST 5: Used at 10:08:00 (480s) -> at 10:18:01 (1081s total, 601s after last use) document is deleted."""
     mgr = DocumentCleanupManager()
     t0 = datetime.datetime(2026, 8, 28, 10, 0, 0, tzinfo=datetime.timezone.utc)
     create_mock_document("doc_live", "active.pdf", "Sample active content", uploaded_at=t0)
     
-    t_used = t0 + datetime.timedelta(seconds=30)
+    t_used = t0 + datetime.timedelta(seconds=480)
     mgr.record_document_usage(["doc_live"], timestamp=t_used)
     
-    t_exp = t_used + datetime.timedelta(seconds=61)
-    deleted = mgr.check_and_cleanup_expired(now=t_exp, ttl_seconds=60)
+    t_exp = t_used + datetime.timedelta(seconds=601)
+    deleted = mgr.check_and_cleanup_expired(now=t_exp, ttl_seconds=600)
     assert "doc_live" in deleted
     assert "doc_live" not in DOCUMENT_REGISTRY
 
-def test_6_repeated_usage_refreshes_ttl():
-    """TEST 6: Repeated usage at 10:00:30, 10:01:10, 10:01:50 refreshes TTL."""
+def test_6_repeated_usage_refreshes_ttl_600s():
+    """TEST 6: Repeated usage at 5m, 12m, 19m refreshes 10-minute TTL."""
     mgr = DocumentCleanupManager()
     t0 = datetime.datetime(2026, 8, 28, 10, 0, 0, tzinfo=datetime.timezone.utc)
     create_mock_document("doc_multi", "multi.pdf", "Multi-use text", uploaded_at=t0)
     
-    t1 = t0 + datetime.timedelta(seconds=30)
+    # Use at 5m (300s)
+    t1 = t0 + datetime.timedelta(seconds=300)
     mgr.record_document_usage(["doc_multi"], timestamp=t1)
     
-    t2 = t0 + datetime.timedelta(seconds=70)
+    # Use at 12m (720s)
+    t2 = t0 + datetime.timedelta(seconds=720)
     mgr.record_document_usage(["doc_multi"], timestamp=t2)
     
-    t3 = t0 + datetime.timedelta(seconds=110)
+    # Use at 19m (1140s)
+    t3 = t0 + datetime.timedelta(seconds=1140)
     mgr.record_document_usage(["doc_multi"], timestamp=t3)
     
-    # At 10:02:00 (120s from start, but 10s from last use) -> KEEP
-    t_check = t0 + datetime.timedelta(seconds=120)
-    deleted = mgr.check_and_cleanup_expired(now=t_check, ttl_seconds=60)
+    # At 25m (1500s from start, 360s from last use) -> KEEP
+    t_check = t0 + datetime.timedelta(seconds=1500)
+    deleted = mgr.check_and_cleanup_expired(now=t_check, ttl_seconds=600)
     assert len(deleted) == 0
     assert "doc_multi" in DOCUMENT_REGISTRY
     
-    # At 10:02:51 (61s from last use at 110s) -> DELETE
-    t_final = t3 + datetime.timedelta(seconds=61)
-    deleted = mgr.check_and_cleanup_expired(now=t_final, ttl_seconds=60)
+    # At 29m + 1s (1741s total, 601s from last use at 1140s) -> DELETE
+    t_final = t3 + datetime.timedelta(seconds=601)
+    deleted = mgr.check_and_cleanup_expired(now=t_final, ttl_seconds=600)
     assert "doc_multi" in deleted
     assert "doc_multi" not in DOCUMENT_REGISTRY
 

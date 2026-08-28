@@ -39,7 +39,7 @@ class Settings(BaseModel):
     MAX_AGENT_ITERATIONS: int = Field(default_factory=lambda: int(os.getenv("MAX_AGENT_ITERATIONS", "3")))
     
     # Document TTL and Inactivity Cleanup Settings
-    DOCUMENT_TTL_SECONDS: int = Field(default_factory=lambda: int(os.getenv("DOCUMENT_TTL_SECONDS", "60")))
+    DOCUMENT_TTL_SECONDS: int = Field(default_factory=lambda: int(os.getenv("DOCUMENT_TTL_SECONDS", "600")))
     DOCUMENT_CLEANUP_INTERVAL_SECONDS: int = Field(default_factory=lambda: int(os.getenv("DOCUMENT_CLEANUP_INTERVAL_SECONDS", "15")))
     
     # Debug & Environment
