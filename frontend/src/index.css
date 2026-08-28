@@ -3,18 +3,18 @@
 @layer base {
   :root {
     font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    color-scheme: light;
+    color-scheme: dark;
   }
 
   body {
-    background-color: #FFFFFF;
-    color: #171717;
+    background-color: #212121;
+    color: #ECECEC;
     min-height: 100vh;
     overflow-x: hidden;
   }
 }
 
-/* Custom Simple Scrollbar */
+/* Custom Simple Scrollbar for ChatGPT Dark Theme */
 ::-webkit-scrollbar {
   width: 5px;
   height: 5px;
@@ -23,11 +23,11 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #E5E5E5;
+  background: #424242;
   border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #CCCCCC;
+  background: #555555;
 }
 
 .no-scrollbar::-webkit-scrollbar {
