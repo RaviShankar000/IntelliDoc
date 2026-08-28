@@ -11,15 +11,15 @@ function MainLayout() {
   const { activeTab } = useApp();
 
   return (
-    <div className="flex h-screen bg-[#f9fafb] text-gray-900 overflow-hidden font-sans">
+    <div className="flex h-screen bg-[#FFFFFF] text-[#171717] overflow-hidden font-sans">
       {/* Left Sidebar */}
       <Sidebar />
 
       {/* Main Content Workspace */}
-      <div className="flex-1 flex flex-col h-screen overflow-hidden min-w-0">
+      <div className="flex-1 flex flex-col h-screen overflow-hidden min-w-0 bg-[#FFFFFF]">
         <Header />
 
-        <main className="flex-1 flex overflow-hidden min-h-0 bg-white">
+        <main className="flex-1 flex overflow-hidden min-h-0 bg-[#FFFFFF]">
           {activeTab === 'chat' && <ChatInterface />}
           {activeTab === 'documents' && <DocumentsPage />}
 
