@@ -1,6 +1,5 @@
-const API_BASE_URL = import.meta.env.VITE_API_URL 
-  ? `${import.meta.env.VITE_API_URL.replace(/\/$/, '')}/api` 
-  : 'http://localhost:8000/api';
+const RAW_URL = import.meta.env.VITE_API_URL || (import.meta.env.PROD ? 'https://intellidoc-backend-production.up.railway.app' : 'http://localhost:8000');
+const API_BASE_URL = `${RAW_URL.replace(/\/$/, '')}/api`;
 
 export async function fetchDocuments() {
   const res = await fetch(`${API_BASE_URL}/documents`);
