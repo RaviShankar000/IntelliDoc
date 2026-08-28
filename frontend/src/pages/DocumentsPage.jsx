@@ -26,6 +26,9 @@ export default function DocumentsPage() {
       setUploadError(err.message || 'Failed to upload document');
     } finally {
       setIsUploading(false);
+      if (e.target) {
+        e.target.value = '';
+      }
     }
   };
 
