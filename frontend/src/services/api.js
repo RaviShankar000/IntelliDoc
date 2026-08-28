@@ -1,9 +1,18 @@
 const RAW_URL = import.meta.env.VITE_API_URL || (import.meta.env.PROD ? 'https://intellidoc-backend-production.up.railway.app' : 'http://localhost:8000');
 const API_BASE_URL = `${RAW_URL.replace(/\/$/, '')}/api`;
 
+async function parseError(res, fallback) {
+  try {
+    const data = await res.json();
+    return data.detail || fallback;
+  } catch (_) {
+    return `${fallback} (${res.status})`;
+  }
+}
+
 export async function fetchDocuments() {
   const res = await fetch(`${API_BASE_URL}/documents`);
-  if (!res.ok) throw new Error('Failed to fetch documents');
+  if (!res.ok) throw new Error(await parseError(res, 'Failed to fetch documents'));
   return res.json();
 }
 
@@ -16,8 +25,7 @@ export async function uploadDocument(file) {
     body: formData,
   });
   if (!res.ok) {
-    const err = await res.json();
-    throw new Error(err.detail || 'Upload failed');
+    throw new Error(await parseError(res, 'Upload failed'));
   }
   return res.json();
 }
@@ -26,19 +34,19 @@ export async function deleteDocument(docId) {
   const res = await fetch(`${API_BASE_URL}/documents/${docId}`, {
     method: 'DELETE',
   });
-  if (!res.ok) throw new Error('Failed to delete document');
+  if (!res.ok) throw new Error(await parseError(res, 'Failed to delete document'));
   return res.json();
 }
 
 export async function fetchDocumentChunks(docId) {
   const res = await fetch(`${API_BASE_URL}/documents/${docId}/chunks`);
-  if (!res.ok) throw new Error('Failed to fetch chunks');
+  if (!res.ok) throw new Error(await parseError(res, 'Failed to fetch chunks'));
   return res.json();
 }
 
 export async function fetchDocumentHierarchy(docId) {
   const res = await fetch(`${API_BASE_URL}/documents/${docId}/hierarchy`);
-  if (!res.ok) throw new Error('Failed to fetch document structure hierarchy');
+  if (!res.ok) throw new Error(await parseError(res, 'Failed to fetch document structure hierarchy'));
   return res.json();
 }
 
@@ -56,8 +64,7 @@ export async function sendChatMessage(query, retrievalMode = 'advanced_rag', doc
     body: JSON.stringify(payload)
   });
   if (!res.ok) {
-    const err = await res.json();
-    throw new Error(err.detail || 'Chat query failed');
+    throw new Error(await parseError(res, 'Chat query failed'));
   }
   return res.json();
 }
@@ -74,13 +81,16 @@ export async function compareRetrievalStrategies(query, documentIds = null) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload)
   });
-  if (!res.ok) throw new Error('Failed to compare retrieval strategies');
+  if (!res.ok) throw new Error(await parseError(res, 'Failed to compare retrieval strategies'));
   return res.json();
 }
 
 export async function checkBackendHealth() {
   try {
-    const res = await fetch(`${API_BASE_URL}/health`);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    const res = await fetch(`${API_BASE_URL}/health`, { signal: controller.signal });
+    clearTimeout(timer);
     if (!res.ok) return false;
     const data = await res.json();
     return data.status === 'healthy';

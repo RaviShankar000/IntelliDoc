@@ -14,12 +14,13 @@ export function AppProvider({ children }) {
   const [activeTrace, setActiveTrace] = useState(null);
   const [selectedCitation, setSelectedCitation] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
-  const [backendHealthy, setBackendHealthy] = useState(false);
+  const [backendHealthy, setBackendHealthy] = useState(true);
 
   const reloadDocuments = async () => {
     try {
       const docs = await fetchDocuments();
       setDocuments(docs);
+      setBackendHealthy(true);
 
       const docExists = docs.some(d => d.id === selectedDocId);
       if (docs.length > 0 && (!selectedDocId || !docExists)) {
@@ -34,10 +35,20 @@ export function AppProvider({ children }) {
 
   useEffect(() => {
     reloadDocuments();
-    checkBackendHealth().then(setBackendHealthy);
-    const interval = setInterval(() => {
-      checkBackendHealth().then(setBackendHealthy);
-    }, 15000);
+    
+    const verifyHealth = async () => {
+      const isHealthy = await checkBackendHealth();
+      if (isHealthy) {
+        setBackendHealthy(true);
+      } else {
+        // Quick retry once to prevent transient false-positives
+        const retryHealthy = await checkBackendHealth();
+        setBackendHealthy(retryHealthy);
+      }
+    };
+
+    verifyHealth();
+    const interval = setInterval(verifyHealth, 15000);
     return () => clearInterval(interval);
   }, []);
 
