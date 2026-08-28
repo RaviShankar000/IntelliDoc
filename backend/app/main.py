@@ -51,13 +51,22 @@ if allowed_origins_env:
         if clean_u and clean_u not in cors_origins:
             cors_origins.append(clean_u)
 
+# Clean and normalize origins
+parsed_origins = []
+for orig in cors_origins:
+    clean = orig.strip().strip("'\"").rstrip("/")
+    if clean and clean not in parsed_origins:
+        parsed_origins.append(clean)
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"] if "*" in cors_origins or os.getenv("ALLOW_ALL_CORS", "False").lower() == "true" else cors_origins,
+    allow_origins=parsed_origins,
     allow_origin_regex=r"https://.*\.vercel\.app",
     allow_credentials=True,
-    allow_methods=["*"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS", "HEAD", "PATCH"],
     allow_headers=["*"],
+    expose_headers=["*"],
+    max_age=86400,
 )
 
 # Register API Routers

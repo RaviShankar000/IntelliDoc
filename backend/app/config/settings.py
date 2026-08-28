@@ -6,6 +6,15 @@ from dotenv import load_dotenv
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 load_dotenv(BASE_DIR / ".env")
 
+def _get_data_dir() -> Path:
+    if (BASE_DIR.parent / "data").exists() and (BASE_DIR.parent / "backend").exists():
+        return BASE_DIR.parent / "data"
+    d = BASE_DIR / "data"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+DATA_DIR = _get_data_dir()
+
 class Settings(BaseModel):
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
@@ -24,10 +33,10 @@ class Settings(BaseModel):
     
     # Data Storage Paths (Configurable for Railway persistent volumes)
     CHROMA_PERSIST_DIR: Path = Field(
-        default_factory=lambda: Path(os.getenv("CHROMA_PERSIST_DIR", str(BASE_DIR.parent / "data" / "chroma")))
+        default_factory=lambda: Path(os.getenv("CHROMA_PERSIST_DIR", str(DATA_DIR / "chroma")))
     )
     UPLOAD_DIR: Path = Field(
-        default_factory=lambda: Path(os.getenv("UPLOAD_DIR", str(BASE_DIR.parent / "data" / "uploads")))
+        default_factory=lambda: Path(os.getenv("UPLOAD_DIR", str(DATA_DIR / "uploads")))
     )
     
     # Chunking & Retrieval Parameters
