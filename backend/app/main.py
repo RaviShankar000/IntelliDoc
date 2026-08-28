@@ -1,0 +1,80 @@
+import os
+from contextlib import asynccontextmanager
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from app.config import settings
+from app.api import routes_documents, routes_chat, routes_retrieval
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Startup Lifespan logic
+    print(f"[{settings.PROJECT_NAME}] Starting server...")
+    yield
+    # Shutdown Lifespan logic
+    print(f"[{settings.PROJECT_NAME}] Shutdown complete.")
+
+app = FastAPI(
+    title=settings.PROJECT_NAME,
+    version=settings.VERSION,
+    description="Agentic AI Document Research Assistant demonstrating Advanced RAG, LangChain, LangGraph, OpenRouter, and PageIndex/RLM modes.",
+    lifespan=lifespan
+)
+
+# Enable CORS for local React/Vite development and production Vercel deployment
+cors_origins = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:5174",
+    "http://127.0.0.1:5174",
+    "http://localhost:3000",
+    "http://127.0.0.1:3000"
+]
+
+frontend_url = os.getenv("FRONTEND_URL")
+if frontend_url:
+    for u in frontend_url.split(","):
+        clean_u = u.strip().rstrip("/")
+        if clean_u and clean_u not in cors_origins:
+            cors_origins.append(clean_u)
+
+allowed_origins_env = os.getenv("ALLOWED_ORIGINS")
+if allowed_origins_env:
+    for u in allowed_origins_env.split(","):
+        clean_u = u.strip().rstrip("/")
+        if clean_u and clean_u not in cors_origins:
+            cors_origins.append(clean_u)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"] if "*" in cors_origins or os.getenv("ALLOW_ALL_CORS", "False").lower() == "true" else cors_origins,
+    allow_credentials=True if "*" not in cors_origins else False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Register API Routers
+app.include_router(routes_documents.router)
+app.include_router(routes_chat.router)
+app.include_router(routes_retrieval.router)
+
+@app.get("/")
+def read_root():
+    return {
+        "status": "online",
+        "app": settings.PROJECT_NAME,
+        "version": settings.VERSION,
+        "docs_url": "/docs"
+    }
+
+@app.get("/api/health")
+def health_check():
+    return {
+        "status": "healthy",
+        "vector_store": "ChromaDB Connected",
+        "openrouter_model": settings.OPENROUTER_MODEL,
+        "embedding_model": settings.EMBEDDING_MODEL
+    }
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run("app.main:app", host="0.0.0.0", port=8000, reload=True)

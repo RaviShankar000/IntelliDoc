@@ -1,0 +1,57 @@
+from typing import List, Dict, Optional
+from app.models.schemas import DocumentChunk
+
+def reciprocal_rank_fusion(
+    vector_results: List[DocumentChunk],
+    bm25_results: List[DocumentChunk],
+    k: int = 60,
+    top_k: int = 25,
+    requested_document_ids: Optional[List[str]] = None
+) -> List[DocumentChunk]:
+    """
+    Combines dense Vector search results and sparse BM25 keyword search results
+    using Reciprocal Rank Fusion (RRF).
+    
+    RRF_Score(doc) = 1/(k + rank_vector) + 1/(k + rank_bm25)
+    """
+    if requested_document_ids:
+        for c in vector_results:
+            assert c.document_id in requested_document_ids, f"RRF Vector candidate {c.chunk_id} belongs to unrequested document: {c.document_id}"
+        for c in bm25_results:
+            assert c.document_id in requested_document_ids, f"RRF BM25 candidate {c.chunk_id} belongs to unrequested document: {c.document_id}"
+
+    rrf_map: Dict[str, float] = {}
+    chunk_map: Dict[str, DocumentChunk] = {}
+
+    # Process Vector Results
+    for rank_idx, chunk in enumerate(vector_results, start=1):
+        cid = chunk.chunk_id
+        chunk_map[cid] = chunk
+        rrf_map[cid] = rrf_map.get(cid, 0.0) + (1.0 / (k + rank_idx))
+
+    # Process BM25 Results
+    for rank_idx, chunk in enumerate(bm25_results, start=1):
+        cid = chunk.chunk_id
+        if cid in chunk_map:
+            # Merge BM25 rank/score into existing vector chunk record
+            existing = chunk_map[cid]
+            existing.bm25_rank = chunk.bm25_rank
+            existing.bm25_score = chunk.bm25_score
+        else:
+            chunk_map[cid] = chunk
+
+        rrf_map[cid] = rrf_map.get(cid, 0.0) + (1.0 / (k + rank_idx))
+
+    # Sort chunks by fused RRF score descending
+    sorted_cids = sorted(rrf_map.keys(), key=lambda x: rrf_map[x], reverse=True)
+
+    fused_chunks: List[DocumentChunk] = []
+    for cid in sorted_cids[:top_k]:
+        ch = chunk_map[cid]
+        ch.rrf_score = round(rrf_map[cid], 6)
+        fused_chunks.append(ch)
+
+    if requested_document_ids:
+        assert all(ch.document_id in requested_document_ids for ch in fused_chunks), "RRF Fused pool contains unrequested documents"
+
+    return fused_chunks

@@ -1,0 +1,48 @@
+import os
+from pathlib import Path
+from pydantic import BaseModel, ConfigDict, Field
+from dotenv import load_dotenv
+
+BASE_DIR = Path(__file__).resolve().parent.parent.parent
+load_dotenv(BASE_DIR / ".env")
+
+class Settings(BaseModel):
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+
+    # App Information
+    PROJECT_NAME: str = "IntelliDoc — Agentic AI Document Research Assistant"
+    VERSION: str = "1.0.0"
+    
+    # OpenRouter API
+    OPENROUTER_API_KEY: str = Field(default_factory=lambda: os.getenv("OPENROUTER_API_KEY", ""))
+    OPENROUTER_MODEL: str = Field(default_factory=lambda: os.getenv("OPENROUTER_MODEL", "anthropic/claude-3.5-sonnet"))
+    OPENROUTER_BASE_URL: str = Field(default_factory=lambda: os.getenv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"))
+    
+    # Embedding Configuration
+    EMBEDDING_MODEL: str = Field(default_factory=lambda: os.getenv("EMBEDDING_MODEL", "all-MiniLM-L6-v2"))
+    EMBEDDING_PROVIDER: str = Field(default_factory=lambda: os.getenv("EMBEDDING_PROVIDER", "sentence-transformers"))
+    
+    # Data Storage Paths (Configurable for Railway persistent volumes)
+    CHROMA_PERSIST_DIR: Path = Field(
+        default_factory=lambda: Path(os.getenv("CHROMA_PERSIST_DIR", str(BASE_DIR.parent / "data" / "chroma")))
+    )
+    UPLOAD_DIR: Path = Field(
+        default_factory=lambda: Path(os.getenv("UPLOAD_DIR", str(BASE_DIR.parent / "data" / "uploads")))
+    )
+    
+    # Chunking & Retrieval Parameters
+    CHUNK_SIZE: int = Field(default_factory=lambda: int(os.getenv("CHUNK_SIZE", "600")))
+    CHUNK_OVERLAP: int = Field(default_factory=lambda: int(os.getenv("CHUNK_OVERLAP", "100")))
+    DEFAULT_TOP_K: int = Field(default_factory=lambda: int(os.getenv("DEFAULT_TOP_K", "20")))
+    RERANK_TOP_K: int = Field(default_factory=lambda: int(os.getenv("RERANK_TOP_K", "5")))
+    HYBRID_ALPHA: float = Field(default_factory=lambda: float(os.getenv("HYBRID_ALPHA", "0.5")))
+    MAX_AGENT_ITERATIONS: int = Field(default_factory=lambda: int(os.getenv("MAX_AGENT_ITERATIONS", "3")))
+    
+    # Debug & Environment
+    DEBUG_MODE: bool = Field(default_factory=lambda: os.getenv("DEBUG_MODE", "True").lower() == "true")
+
+settings = Settings()
+
+# Ensure required directories exist
+settings.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+settings.CHROMA_PERSIST_DIR.mkdir(parents=True, exist_ok=True)
