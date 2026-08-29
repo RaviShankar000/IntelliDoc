@@ -46,14 +46,15 @@ async def upload_document(file: UploadFile = File(...)):
 
     # Ingestion Pipeline
     try:
-        parsed = parse_pdf(save_path)
+        parsed = parse_pdf(save_path, max_pages=50)
         chunker = DocumentChunker(chunk_size=settings.CHUNK_SIZE, chunk_overlap=settings.CHUNK_OVERLAP)
         chunks = chunker.chunk_document(doc_id, parsed, ChunkingStrategy.FIXED_SIZE)
 
         # Strip any internal doc_xxxxxxxx_ prefix from original_name for clean display
         clean_original_name = re.sub(r'^(doc_[0-9a-f]{8,}_)+', '', file.filename)
-        now_utc = datetime.datetime.now(datetime.timezone.utc)
-        now_iso = now_utc.isoformat()
+        now_utc = datetime.timezone.utc
+        now_dt = datetime.datetime.now(now_utc)
+        now_iso = now_dt.isoformat()
 
         meta = DocumentMetadata(
             id=doc_id,
@@ -65,7 +66,7 @@ async def upload_document(file: UploadFile = File(...)):
             chunk_count=len(chunks),
             uploaded_at=now_iso,
             last_used_at=None,
-            upload_timestamp=now_utc.strftime("%Y-%m-%d %H:%M:%S"),
+            upload_timestamp=now_dt.strftime("%Y-%m-%d %H:%M:%S"),
             indexed=True,
             chunking_strategy=ChunkingStrategy.FIXED_SIZE,
             sample_document=False
@@ -81,7 +82,16 @@ async def upload_document(file: UploadFile = File(...)):
             all_chunks.extend(clist)
         bm25_engine.index_chunks(all_chunks)
 
+        import gc
+        gc.collect()
+
         return meta
+    except ValueError as ve:
+        if save_path.exists():
+            os.remove(save_path)
+        raise HTTPException(status_code=400, detail=str(ve))
+    except HTTPException:
+        raise
     except Exception as e:
         if save_path.exists():
             os.remove(save_path)

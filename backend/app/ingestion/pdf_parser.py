@@ -59,14 +59,20 @@ def extract_headings_from_text(text: str) -> List[str]:
                 break
     return headings
 
-def parse_pdf(file_path: Path) -> ParsedDocument:
+def parse_pdf(file_path: Path, max_pages: int = 50) -> ParsedDocument:
     """
     Parses a PDF file using PyMuPDF (fitz), preserving page-level text and metadata.
+    Checks document page count upfront to avoid heavy memory allocation on large files.
     """
     if not file_path.exists():
         raise FileNotFoundError(f"PDF file not found at path: {file_path}")
         
     doc = fitz.open(str(file_path))
+    total_doc_pages = len(doc)
+    if total_doc_pages > max_pages:
+        doc.close()
+        raise ValueError(f"Document contains {total_doc_pages} pages, which exceeds the {max_pages}-page limit. Please upload a document with {max_pages} pages or fewer.")
+
     pages: List[ParsedPage] = []
     
     for page_idx, page in enumerate(doc):
@@ -80,7 +86,7 @@ def parse_pdf(file_path: Path) -> ParsedDocument:
         "author": doc.metadata.get("author", "Unknown"),
         "subject": doc.metadata.get("subject", ""),
         "keywords": doc.metadata.get("keywords", ""),
-        "total_pages": len(doc)
+        "total_pages": len(pages)
     }
     
     doc.close()

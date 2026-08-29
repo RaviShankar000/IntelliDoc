@@ -71,33 +71,35 @@ class VectorStore:
         if not chunks:
             return
         
-        ids = [c.chunk_id for c in chunks]
-        texts = [c.text for c in chunks]
-        metadatas = [
-            {
-                "document_id": c.document_id,
-                "document_name": c.document_name,
-                "page_number": c.page_number,
-                "section_heading": c.section_heading or "",
-                "char_count": c.char_count
-            }
-            for c in chunks
-        ]
-        
-        # Optimized batch embedding generation
-        embeddings = self.embedder.embed_texts(texts, batch_size=128)
-        
-        # Batch ChromaDB upsert in chunks of 500 to stay within ChromaDB limit (max 5461)
-        # and maximize SQLite/HNSW write throughput
-        batch_size = 500
+        import gc
+        # Batch and stream embedding generation and ChromaDB upsert in slices of 250
+        # to ensure peak RAM usage stays low on cloud containers (<512MB)
+        batch_size = 250
         for i in range(0, len(chunks), batch_size):
-            end = i + batch_size
+            batch_chunks = chunks[i:i + batch_size]
+            batch_ids = [c.chunk_id for c in batch_chunks]
+            batch_texts = [c.text for c in batch_chunks]
+            batch_metadatas = [
+                {
+                    "document_id": c.document_id,
+                    "document_name": c.document_name,
+                    "page_number": c.page_number,
+                    "section_heading": c.section_heading or "",
+                    "char_count": c.char_count
+                }
+                for c in batch_chunks
+            ]
+            
+            batch_embeddings = self.embedder.embed_texts(batch_texts, batch_size=64)
             self.collection.upsert(
-                ids=ids[i:end],
-                documents=texts[i:end],
-                embeddings=embeddings[i:end],
-                metadatas=metadatas[i:end]
+                ids=batch_ids,
+                documents=batch_texts,
+                embeddings=batch_embeddings,
+                metadatas=batch_metadatas
             )
+            del batch_texts, batch_embeddings, batch_metadatas, batch_chunks
+        
+        gc.collect()
 
     def search(self, query: str, top_k: int = 20, document_ids: Optional[List[str]] = None) -> List[DocumentChunk]:
         if self.collection.count() == 0:
