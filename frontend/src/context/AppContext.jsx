@@ -40,10 +40,14 @@ export function AppProvider({ children }) {
       const isHealthy = await checkBackendHealth();
       if (isHealthy) {
         setBackendHealthy(true);
+        reloadDocuments();
       } else {
         // Quick retry once to prevent transient false-positives
         const retryHealthy = await checkBackendHealth();
         setBackendHealthy(retryHealthy);
+        if (retryHealthy) {
+          reloadDocuments();
+        }
       }
     };
 

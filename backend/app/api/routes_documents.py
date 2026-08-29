@@ -29,6 +29,57 @@ structure_retriever = StructureAwareRetriever()
 def get_registered_documents() -> List[DocumentMetadata]:
     return list(DOCUMENT_REGISTRY.values())
 
+def rehydrate_documents_from_disk():
+    """Scans UPLOAD_DIR on startup and restores any existing PDFs into the registry and search indexes."""
+    if not settings.UPLOAD_DIR.exists():
+        return
+    for pdf_path in settings.UPLOAD_DIR.glob("*.pdf"):
+        doc_filename = pdf_path.name
+        match = re.match(r'^(doc_[0-9a-f]{8,})_(.+)$', doc_filename)
+        if match:
+            doc_id = match.group(1)
+            original_name = match.group(2)
+        else:
+            doc_id = f"doc_{uuid.uuid4().hex[:8]}"
+            original_name = doc_filename
+
+        if doc_id in DOCUMENT_REGISTRY:
+            continue
+
+        try:
+            parsed = parse_pdf(pdf_path, max_pages=50)
+            chunker = DocumentChunker(chunk_size=settings.CHUNK_SIZE, chunk_overlap=settings.CHUNK_OVERLAP)
+            chunks = chunker.chunk_document(doc_id, parsed, ChunkingStrategy.FIXED_SIZE)
+
+            now_dt = datetime.datetime.now(datetime.timezone.utc)
+            meta = DocumentMetadata(
+                id=doc_id,
+                filename=doc_filename,
+                original_name=original_name,
+                file_path=str(pdf_path),
+                file_size_bytes=pdf_path.stat().st_size,
+                total_pages=parsed.total_pages,
+                chunk_count=len(chunks),
+                uploaded_at=now_dt.isoformat(),
+                last_used_at=None,
+                upload_timestamp=now_dt.strftime("%Y-%m-%d %H:%M:%S"),
+                indexed=True,
+                chunking_strategy=ChunkingStrategy.FIXED_SIZE,
+                sample_document=False
+            )
+            DOCUMENT_REGISTRY[doc_id] = meta
+            CHUNK_REGISTRY[doc_id] = chunks
+            vector_store.add_chunks(chunks)
+        except Exception as e:
+            print(f"[Rehydrate] Warning skipping {pdf_path}: {e}")
+
+    all_chunks = []
+    for clist in CHUNK_REGISTRY.values():
+        all_chunks.extend(clist)
+    if all_chunks:
+        bm25_engine.index_chunks(all_chunks)
+        print(f"[Rehydrate] Restored {len(DOCUMENT_REGISTRY)} documents ({len(all_chunks)} chunks).")
+
 @router.get("", response_model=List[DocumentMetadata])
 def list_documents():
     return list(DOCUMENT_REGISTRY.values())

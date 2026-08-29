@@ -10,6 +10,7 @@ from app.services.cleanup_service import cleanup_manager
 async def lifespan(app: FastAPI):
     # Startup Lifespan logic
     print(f"[{settings.PROJECT_NAME}] Starting server...")
+    routes_documents.rehydrate_documents_from_disk()
     cleanup_manager.start_worker()
     yield
     # Shutdown Lifespan logic
