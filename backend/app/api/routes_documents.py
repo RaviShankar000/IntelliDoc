@@ -3,6 +3,7 @@ import re
 import uuid
 import datetime
 import asyncio
+import threading
 from pathlib import Path
 from typing import List, Dict, Any
 from fastapi import APIRouter, UploadFile, File, HTTPException
@@ -17,6 +18,9 @@ router = APIRouter(prefix="/api/documents", tags=["Documents"])
 # In-memory document & chunk registry
 DOCUMENT_REGISTRY: Dict[str, DocumentMetadata] = {}
 CHUNK_REGISTRY: Dict[str, List[DocumentChunk]] = {}
+
+# Error log for background indexing failures
+INDEX_ERRORS: Dict[str, str] = {}
 
 vector_store = VectorStore()
 bm25_engine = BM25SearchEngine()
@@ -37,12 +41,12 @@ async def upload_document(file: UploadFile = File(...)):
     doc_id = f"doc_{uuid.uuid4().hex[:8]}"
     save_path = settings.UPLOAD_DIR / f"{doc_id}_{file.filename}"
 
-    # Stream file to disk in chunks to avoid loading entire file in RAM
+    # Stream file to disk in 64KB chunks to avoid loading entire file in RAM
     file_size = 0
     try:
         with open(save_path, "wb") as out:
             while True:
-                chunk = await file.read(65536)  # 64 KB chunks
+                chunk = await file.read(65536)
                 if not chunk:
                     break
                 file_size += len(chunk)
@@ -59,9 +63,31 @@ async def upload_document(file: UploadFile = File(...)):
             os.remove(save_path)
         raise HTTPException(status_code=500, detail=f"Failed to save uploaded file: {str(e)}")
 
-    # Run the CPU-heavy ingestion pipeline in a thread pool so the event loop
-    # stays unblocked and Railway's proxy timeout is never triggered.
-    def _ingest() -> DocumentMetadata:
+    clean_original_name = re.sub(r'^(doc_[0-9a-f]{8,}_)+', '', file.filename)
+    now_dt = datetime.datetime.now(datetime.timezone.utc)
+
+    # Register the document immediately with indexed=False so the client
+    # gets a fast 200 response and can poll for completion.
+    meta = DocumentMetadata(
+        id=doc_id,
+        filename=save_path.name,
+        original_name=clean_original_name,
+        file_path=str(save_path),
+        file_size_bytes=file_size,
+        total_pages=0,         # filled in after parsing
+        chunk_count=0,         # filled in after chunking
+        uploaded_at=now_dt.isoformat(),
+        last_used_at=None,
+        upload_timestamp=now_dt.strftime("%Y-%m-%d %H:%M:%S"),
+        indexed=False,         # will flip to True once background job finishes
+        chunking_strategy=ChunkingStrategy.FIXED_SIZE,
+        sample_document=False
+    )
+    DOCUMENT_REGISTRY[doc_id] = meta
+
+    # Kick off heavy ingestion in a daemon background thread so we return
+    # the 200 immediately and never hit Railway's 30-second proxy timeout.
+    def _background_index():
         import gc
         try:
             parsed = parse_pdf(save_path, max_pages=50)
@@ -71,29 +97,9 @@ async def upload_document(file: UploadFile = File(...)):
             )
             chunks = chunker.chunk_document(doc_id, parsed, ChunkingStrategy.FIXED_SIZE)
 
-            clean_original_name = re.sub(r'^(doc_[0-9a-f]{8,}_)+', '', file.filename)
-            now_dt = datetime.datetime.now(datetime.timezone.utc)
-
-            meta = DocumentMetadata(
-                id=doc_id,
-                filename=save_path.name,
-                original_name=clean_original_name,
-                file_path=str(save_path),
-                file_size_bytes=file_size,
-                total_pages=parsed.total_pages,
-                chunk_count=len(chunks),
-                uploaded_at=now_dt.isoformat(),
-                last_used_at=None,
-                upload_timestamp=now_dt.strftime("%Y-%m-%d %H:%M:%S"),
-                indexed=True,
-                chunking_strategy=ChunkingStrategy.FIXED_SIZE,
-                sample_document=False
-            )
-
-            DOCUMENT_REGISTRY[doc_id] = meta
             CHUNK_REGISTRY[doc_id] = chunks
 
-            # Index in ChromaDB
+            # Index in ChromaDB (batched, memory-safe)
             vector_store.add_chunks(chunks)
 
             # Re-index BM25 with all current chunks
@@ -102,24 +108,45 @@ async def upload_document(file: UploadFile = File(...)):
                 all_chunks.extend(clist)
             bm25_engine.index_chunks(all_chunks)
 
-            gc.collect()
-            return meta
-        except ValueError as ve:
-            if save_path.exists():
-                os.remove(save_path)
-            raise ve
-        except Exception as e:
-            if save_path.exists():
-                os.remove(save_path)
-            raise e
+            # Update metadata with accurate counts and mark as ready
+            updated = DOCUMENT_REGISTRY.get(doc_id)
+            if updated:
+                updated.total_pages = parsed.total_pages
+                updated.chunk_count = len(chunks)
+                updated.indexed = True
+                DOCUMENT_REGISTRY[doc_id] = updated
 
-    try:
-        meta = await asyncio.to_thread(_ingest)
-        return meta
-    except ValueError as ve:
-        raise HTTPException(status_code=400, detail=str(ve))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to process PDF ingestion: {str(e)}")
+            gc.collect()
+            print(f"[Upload] {clean_original_name}: indexed {len(chunks)} chunks from {parsed.total_pages} pages.")
+        except ValueError as ve:
+            INDEX_ERRORS[doc_id] = str(ve)
+            # Remove stub so it doesn't appear as an empty document
+            DOCUMENT_REGISTRY.pop(doc_id, None)
+            if save_path.exists():
+                os.remove(save_path)
+            print(f"[Upload] {clean_original_name}: rejected — {ve}")
+        except Exception as e:
+            INDEX_ERRORS[doc_id] = str(e)
+            DOCUMENT_REGISTRY.pop(doc_id, None)
+            if save_path.exists():
+                os.remove(save_path)
+            print(f"[Upload] {clean_original_name}: failed — {e}")
+
+    t = threading.Thread(target=_background_index, daemon=True)
+    t.start()
+
+    return meta
+
+
+@router.get("/status/{doc_id}")
+def get_index_status(doc_id: str):
+    """Poll endpoint: returns the current indexing state for a document."""
+    if doc_id in INDEX_ERRORS:
+        raise HTTPException(status_code=422, detail=INDEX_ERRORS[doc_id])
+    if doc_id not in DOCUMENT_REGISTRY:
+        raise HTTPException(status_code=404, detail="Document not found.")
+    doc = DOCUMENT_REGISTRY[doc_id]
+    return {"id": doc_id, "indexed": doc.indexed, "chunk_count": doc.chunk_count}
 
 @router.delete("/{doc_id}")
 def delete_document(doc_id: str):

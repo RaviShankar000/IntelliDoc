@@ -20,10 +20,11 @@ export async function uploadDocument(file) {
   const formData = new FormData();
   formData.append('file', file);
 
-  // Allow up to 120 seconds for large PDFs — the server embeds & indexes on upload
+  // Allow up to 30 seconds just to save the file (no timeout issues)
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 120000);
+  const timer = setTimeout(() => controller.abort(), 30000);
 
+  let meta;
   try {
     const res = await fetch(`${API_BASE_URL}/documents/upload`, {
       method: 'POST',
@@ -34,14 +35,41 @@ export async function uploadDocument(file) {
     if (!res.ok) {
       throw new Error(await parseError(res, 'Upload failed'));
     }
-    return res.json();
+    meta = await res.json();
   } catch (e) {
     clearTimeout(timer);
     if (e.name === 'AbortError') {
-      throw new Error('Upload timed out. The file may be too large or the server is busy. Please try again.');
+      throw new Error('Upload timed out. Please try a smaller file or try again.');
     }
     throw e;
   }
+
+  // If the document is already indexed (small files), return immediately.
+  if (meta.indexed) return meta;
+
+  // Otherwise, poll /status/{id} until indexing finishes (max 120 seconds)
+  const deadline = Date.now() + 120_000;
+  while (Date.now() < deadline) {
+    await new Promise(r => setTimeout(r, 2000));  // wait 2s between polls
+    try {
+      const statusRes = await fetch(`${API_BASE_URL}/documents/status/${meta.id}`);
+      if (statusRes.status === 422) {
+        const err = await statusRes.json();
+        throw new Error(err.detail || 'Indexing failed on the server.');
+      }
+      if (!statusRes.ok) continue;  // transient error, keep polling
+      const status = await statusRes.json();
+      if (status.indexed) {
+        meta.indexed = true;
+        meta.chunk_count = status.chunk_count;
+        return meta;
+      }
+    } catch (e) {
+      if (e.message.includes('Indexing failed')) throw e;
+      // Network error during polling — keep trying
+    }
+  }
+  throw new Error('Indexing timed out. The document may be too complex. Please try a shorter PDF.');
 }
 
 export async function deleteDocument(docId) {
