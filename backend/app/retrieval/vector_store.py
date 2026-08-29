@@ -1,11 +1,15 @@
 import os
 import math
+import threading
 from pathlib import Path
 from typing import List, Dict, Any, Optional
 import chromadb
 from chromadb.config import Settings as ChromaSettings
 from app.config import settings
 from app.models.schemas import DocumentChunk
+
+# Serialise all indexing operations so concurrent uploads don't double RAM usage
+_INDEX_LOCK = threading.Lock()
 
 class LocalEmbedder:
     """
@@ -71,38 +75,42 @@ class VectorStore:
         self.embedder = LocalEmbedder(model_name=settings.EMBEDDING_MODEL)
 
     def add_chunks(self, chunks: List[DocumentChunk]):
+        """Batch-embed and upsert chunks into ChromaDB. Thread-safe via module-level lock."""
         if not chunks:
             return
         
         import gc
-        # Batch and stream embedding generation and ChromaDB upsert in slices of 250
-        # to ensure peak RAM usage stays low on cloud containers (<512MB)
-        batch_size = 250
-        for i in range(0, len(chunks), batch_size):
-            batch_chunks = chunks[i:i + batch_size]
-            batch_ids = [c.chunk_id for c in batch_chunks]
-            batch_texts = [c.text for c in batch_chunks]
-            batch_metadatas = [
-                {
-                    "document_id": c.document_id,
-                    "document_name": c.document_name,
-                    "page_number": c.page_number,
-                    "section_heading": c.section_heading or "",
-                    "char_count": c.char_count
-                }
-                for c in batch_chunks
-            ]
-            
-            batch_embeddings = self.embedder.embed_texts(batch_texts, batch_size=64)
-            self.collection.upsert(
-                ids=batch_ids,
-                documents=batch_texts,
-                embeddings=batch_embeddings,
-                metadatas=batch_metadatas
-            )
-            del batch_texts, batch_embeddings, batch_metadatas, batch_chunks
-        
-        gc.collect()
+        # Use very small batches to stay within Railway's 512MB RAM limit:
+        # - embed_batch=16: ~10MB peak tensor RAM per call
+        # - upsert_batch=50: small ChromaDB write transactions
+        embed_batch = 16
+        upsert_batch = 50
+
+        with _INDEX_LOCK:
+            for i in range(0, len(chunks), upsert_batch):
+                batch_chunks = chunks[i:i + upsert_batch]
+                batch_ids = [c.chunk_id for c in batch_chunks]
+                batch_texts = [c.text for c in batch_chunks]
+                batch_metadatas = [
+                    {
+                        "document_id": c.document_id,
+                        "document_name": c.document_name,
+                        "page_number": c.page_number,
+                        "section_heading": c.section_heading or "",
+                        "char_count": c.char_count
+                    }
+                    for c in batch_chunks
+                ]
+
+                batch_embeddings = self.embedder.embed_texts(batch_texts, batch_size=embed_batch)
+                self.collection.upsert(
+                    ids=batch_ids,
+                    documents=batch_texts,
+                    embeddings=batch_embeddings,
+                    metadatas=batch_metadatas
+                )
+                del batch_texts, batch_embeddings, batch_metadatas, batch_chunks
+                gc.collect()
 
     def search(self, query: str, top_k: int = 20, document_ids: Optional[List[str]] = None) -> List[DocumentChunk]:
         if self.collection.count() == 0:
