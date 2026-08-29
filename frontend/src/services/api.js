@@ -19,15 +19,29 @@ export async function fetchDocuments() {
 export async function uploadDocument(file) {
   const formData = new FormData();
   formData.append('file', file);
-  
-  const res = await fetch(`${API_BASE_URL}/documents/upload`, {
-    method: 'POST',
-    body: formData,
-  });
-  if (!res.ok) {
-    throw new Error(await parseError(res, 'Upload failed'));
+
+  // Allow up to 120 seconds for large PDFs — the server embeds & indexes on upload
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 120000);
+
+  try {
+    const res = await fetch(`${API_BASE_URL}/documents/upload`, {
+      method: 'POST',
+      body: formData,
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (!res.ok) {
+      throw new Error(await parseError(res, 'Upload failed'));
+    }
+    return res.json();
+  } catch (e) {
+    clearTimeout(timer);
+    if (e.name === 'AbortError') {
+      throw new Error('Upload timed out. The file may be too large or the server is busy. Please try again.');
+    }
+    throw e;
   }
-  return res.json();
 }
 
 export async function deleteDocument(docId) {

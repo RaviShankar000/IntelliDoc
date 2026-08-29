@@ -18,24 +18,27 @@ class LocalEmbedder:
         try:
             import torch
             from sentence_transformers import SentenceTransformer
-            if hasattr(torch, 'set_num_threads'):
-                torch.set_num_threads(min(4, torch.get_num_threads()))
-            self._st_model = SentenceTransformer(model_name)
+            # Pin to CPU — Railway containers have no GPU, so skip CUDA detection overhead
+            torch.set_num_threads(2)
+            self._st_model = SentenceTransformer(model_name, device="cpu")
             # Warm up model so first user upload avoids cold-start latency
-            self._st_model.encode(["warmup text"], show_progress_bar=False, convert_to_numpy=True)
+            with torch.no_grad():
+                self._st_model.encode(["warmup text"], show_progress_bar=False, convert_to_numpy=True)
         except Exception as e:
             print(f"[VectorStore] SentenceTransformer init warning: {e}. Using deterministic feature encoder.")
 
-    def embed_texts(self, texts: List[str], batch_size: int = 128) -> List[List[float]]:
+    def embed_texts(self, texts: List[str], batch_size: int = 32) -> List[List[float]]:
         if not texts:
             return []
         if self._st_model:
-            embeddings = self._st_model.encode(
-                texts,
-                batch_size=batch_size,
-                show_progress_bar=False,
-                convert_to_numpy=True
-            )
+            import torch
+            with torch.no_grad():
+                embeddings = self._st_model.encode(
+                    texts,
+                    batch_size=batch_size,
+                    show_progress_bar=False,
+                    convert_to_numpy=True
+                )
             return embeddings.tolist()
         
         # Fallback deterministic bag-of-words / hash embedding generator (dim=384)

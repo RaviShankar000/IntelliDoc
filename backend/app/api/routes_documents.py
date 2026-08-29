@@ -2,9 +2,10 @@ import os
 import re
 import uuid
 import datetime
+import asyncio
 from pathlib import Path
 from typing import List, Dict, Any
-from fastapi import APIRouter, UploadFile, File, HTTPException, BackgroundTasks
+from fastapi import APIRouter, UploadFile, File, HTTPException
 from app.config import settings
 from app.models.schemas import DocumentMetadata, DocumentChunk, ChunkingStrategy, DocumentHierarchy
 from app.ingestion import parse_pdf, DocumentChunker
@@ -36,65 +37,88 @@ async def upload_document(file: UploadFile = File(...)):
     doc_id = f"doc_{uuid.uuid4().hex[:8]}"
     save_path = settings.UPLOAD_DIR / f"{doc_id}_{file.filename}"
 
-    # Save uploaded file
-    content = await file.read()
-    if len(content) > 25 * 1024 * 1024:  # 25MB limit
-        raise HTTPException(status_code=400, detail="File size exceeds 25MB limit.")
-
-    with open(save_path, "wb") as f:
-        f.write(content)
-
-    # Ingestion Pipeline
+    # Stream file to disk in chunks to avoid loading entire file in RAM
+    file_size = 0
     try:
-        parsed = parse_pdf(save_path, max_pages=50)
-        chunker = DocumentChunker(chunk_size=settings.CHUNK_SIZE, chunk_overlap=settings.CHUNK_OVERLAP)
-        chunks = chunker.chunk_document(doc_id, parsed, ChunkingStrategy.FIXED_SIZE)
-
-        # Strip any internal doc_xxxxxxxx_ prefix from original_name for clean display
-        clean_original_name = re.sub(r'^(doc_[0-9a-f]{8,}_)+', '', file.filename)
-        now_utc = datetime.timezone.utc
-        now_dt = datetime.datetime.now(now_utc)
-        now_iso = now_dt.isoformat()
-
-        meta = DocumentMetadata(
-            id=doc_id,
-            filename=save_path.name,
-            original_name=clean_original_name,
-            file_path=str(save_path),
-            file_size_bytes=len(content),
-            total_pages=parsed.total_pages,
-            chunk_count=len(chunks),
-            uploaded_at=now_iso,
-            last_used_at=None,
-            upload_timestamp=now_dt.strftime("%Y-%m-%d %H:%M:%S"),
-            indexed=True,
-            chunking_strategy=ChunkingStrategy.FIXED_SIZE,
-            sample_document=False
-        )
-
-        DOCUMENT_REGISTRY[doc_id] = meta
-        CHUNK_REGISTRY[doc_id] = chunks
-
-        # Index in ChromaDB & BM25
-        vector_store.add_chunks(chunks)
-        all_chunks = []
-        for clist in CHUNK_REGISTRY.values():
-            all_chunks.extend(clist)
-        bm25_engine.index_chunks(all_chunks)
-
-        import gc
-        gc.collect()
-
-        return meta
-    except ValueError as ve:
-        if save_path.exists():
-            os.remove(save_path)
-        raise HTTPException(status_code=400, detail=str(ve))
+        with open(save_path, "wb") as out:
+            while True:
+                chunk = await file.read(65536)  # 64 KB chunks
+                if not chunk:
+                    break
+                file_size += len(chunk)
+                if file_size > 25 * 1024 * 1024:  # 25 MB limit
+                    out.close()
+                    if save_path.exists():
+                        os.remove(save_path)
+                    raise HTTPException(status_code=400, detail="File size exceeds 25MB limit.")
+                out.write(chunk)
     except HTTPException:
         raise
     except Exception as e:
         if save_path.exists():
             os.remove(save_path)
+        raise HTTPException(status_code=500, detail=f"Failed to save uploaded file: {str(e)}")
+
+    # Run the CPU-heavy ingestion pipeline in a thread pool so the event loop
+    # stays unblocked and Railway's proxy timeout is never triggered.
+    def _ingest() -> DocumentMetadata:
+        import gc
+        try:
+            parsed = parse_pdf(save_path, max_pages=50)
+            chunker = DocumentChunker(
+                chunk_size=settings.CHUNK_SIZE,
+                chunk_overlap=settings.CHUNK_OVERLAP
+            )
+            chunks = chunker.chunk_document(doc_id, parsed, ChunkingStrategy.FIXED_SIZE)
+
+            clean_original_name = re.sub(r'^(doc_[0-9a-f]{8,}_)+', '', file.filename)
+            now_dt = datetime.datetime.now(datetime.timezone.utc)
+
+            meta = DocumentMetadata(
+                id=doc_id,
+                filename=save_path.name,
+                original_name=clean_original_name,
+                file_path=str(save_path),
+                file_size_bytes=file_size,
+                total_pages=parsed.total_pages,
+                chunk_count=len(chunks),
+                uploaded_at=now_dt.isoformat(),
+                last_used_at=None,
+                upload_timestamp=now_dt.strftime("%Y-%m-%d %H:%M:%S"),
+                indexed=True,
+                chunking_strategy=ChunkingStrategy.FIXED_SIZE,
+                sample_document=False
+            )
+
+            DOCUMENT_REGISTRY[doc_id] = meta
+            CHUNK_REGISTRY[doc_id] = chunks
+
+            # Index in ChromaDB
+            vector_store.add_chunks(chunks)
+
+            # Re-index BM25 with all current chunks
+            all_chunks = []
+            for clist in CHUNK_REGISTRY.values():
+                all_chunks.extend(clist)
+            bm25_engine.index_chunks(all_chunks)
+
+            gc.collect()
+            return meta
+        except ValueError as ve:
+            if save_path.exists():
+                os.remove(save_path)
+            raise ve
+        except Exception as e:
+            if save_path.exists():
+                os.remove(save_path)
+            raise e
+
+    try:
+        meta = await asyncio.to_thread(_ingest)
+        return meta
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to process PDF ingestion: {str(e)}")
 
 @router.delete("/{doc_id}")
