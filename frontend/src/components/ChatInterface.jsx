@@ -9,6 +9,7 @@ export default function ChatInterface() {
     messages,
     setMessages,
     retrievalMode,
+    selectedLlm,
     setActiveTrace,
     isLoading,
     setIsLoading,
@@ -41,8 +42,18 @@ export default function ChatInterface() {
     setInputQuery('');
     setIsLoading(true);
 
+    const historyPayload = messages.slice(-6).map((m) => ({
+      role: m.sender === 'user' ? 'user' : 'assistant',
+      content: m.text,
+    }));
+    const [llmProvider, llmModel] = (selectedLlm || 'auto|').split('|');
+
     try {
-      const response = await sendChatMessage(q, retrievalMode, null);
+      const response = await sendChatMessage(q, retrievalMode, null, {
+        llmProvider: llmProvider && llmProvider !== 'auto' ? llmProvider : null,
+        llmModel: llmModel || null,
+        chatHistory: historyPayload.length ? historyPayload : null,
+      });
 
       const aiMsg = {
         id: Date.now() + 1,

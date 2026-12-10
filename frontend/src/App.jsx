@@ -6,6 +6,7 @@ import ChatInterface from './components/ChatInterface';
 import RetrievalTrace from './components/RetrievalTrace';
 import CitationCard from './components/CitationCard';
 import DocumentsPage from './pages/DocumentsPage';
+import EvaluationPage from './pages/EvaluationPage';
 
 function MainLayout() {
   const { activeTab } = useApp();
@@ -22,6 +23,7 @@ function MainLayout() {
         <main className="flex-1 flex overflow-hidden min-h-0 bg-[#212121]">
           {activeTab === 'chat' && <ChatInterface />}
           {activeTab === 'documents' && <DocumentsPage />}
+          {activeTab === 'evaluate' && <EvaluationPage />}
 
           {/* Right RAG Pipeline Trace Panel */}
           {activeTab === 'chat' && <RetrievalTrace />}

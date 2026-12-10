@@ -1,15 +1,15 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { fetchDocuments, checkBackendHealth } from '../services/api';
+import { fetchDocuments, checkBackendHealth, fetchLLMModels } from '../services/api';
 
 const AppContext = createContext();
 
 export function AppProvider({ children }) {
-  // Only two tabs: chat and documents
   const [activeTab, setActiveTab] = useState('chat');
   const [documents, setDocuments] = useState([]);
   const [selectedDocId, setSelectedDocId] = useState(null);
-  // Always use the best pipeline — labelled simply as "RAG" in the UI
-  const retrievalMode = 'advanced_rag';
+  const [retrievalMode, setRetrievalMode] = useState('advanced_rag');
+  const [llmOptions, setLlmOptions] = useState([]);
+  const [selectedLlm, setSelectedLlm] = useState('auto|');
   const [messages, setMessages] = useState([]);
   const [activeTrace, setActiveTrace] = useState(null);
   const [selectedCitation, setSelectedCitation] = useState(null);
@@ -35,14 +35,18 @@ export function AppProvider({ children }) {
 
   useEffect(() => {
     reloadDocuments();
-    
+    fetchLLMModels()
+      .then((data) => {
+        if (data?.models) setLlmOptions(data.models);
+      })
+      .catch(() => {});
+
     const verifyHealth = async () => {
       const isHealthy = await checkBackendHealth();
       if (isHealthy) {
         setBackendHealthy(true);
         reloadDocuments();
       } else {
-        // Quick retry once to prevent transient false-positives
         const retryHealthy = await checkBackendHealth();
         setBackendHealthy(retryHealthy);
         if (retryHealthy) {
@@ -66,6 +70,10 @@ export function AppProvider({ children }) {
       selectedDocId,
       setSelectedDocId,
       retrievalMode,
+      setRetrievalMode,
+      llmOptions,
+      selectedLlm,
+      setSelectedLlm,
       messages,
       setMessages,
       activeTrace,

@@ -72,6 +72,20 @@ export async function uploadDocument(file) {
   throw new Error('Indexing timed out. The document may be too complex. Please try a shorter PDF.');
 }
 
+export async function loadSampleDataset() {
+  const res = await fetch(`${API_BASE_URL}/documents/load-sample`, {
+    method: 'POST',
+  });
+  if (!res.ok) throw new Error(await parseError(res, 'Failed to load sample dataset'));
+  return res.json();
+}
+
+export async function fetchLLMModels() {
+  const res = await fetch(`${API_BASE_URL}/llm/models`);
+  if (!res.ok) throw new Error(await parseError(res, 'Failed to fetch LLM models'));
+  return res.json();
+}
+
 export async function deleteDocument(docId) {
   const res = await fetch(`${API_BASE_URL}/documents/${docId}`, {
     method: 'DELETE',
@@ -92,12 +106,20 @@ export async function fetchDocumentHierarchy(docId) {
   return res.json();
 }
 
-export async function sendChatMessage(query, retrievalMode = 'advanced_rag', documentIds = null) {
+export async function sendChatMessage(
+  query,
+  retrievalMode = 'advanced_rag',
+  documentIds = null,
+  options = {}
+) {
   const payload = {
     query,
     retrieval_mode: retrievalMode,
     document_ids: documentIds,
-    top_k: 5
+    top_k: 5,
+    llm_provider: options.llmProvider || null,
+    llm_model: options.llmModel || null,
+    chat_history: options.chatHistory || null,
   };
 
   const res = await fetch(`${API_BASE_URL}/chat`, {
@@ -111,11 +133,13 @@ export async function sendChatMessage(query, retrievalMode = 'advanced_rag', doc
   return res.json();
 }
 
-export async function compareRetrievalStrategies(query, documentIds = null) {
+export async function compareRetrievalStrategies(query, documentIds = null, options = {}) {
   const payload = {
     query,
     retrieval_mode: 'advanced_rag',
-    document_ids: documentIds
+    document_ids: documentIds,
+    llm_provider: options.llmProvider || null,
+    llm_model: options.llmModel || null,
   };
 
   const res = await fetch(`${API_BASE_URL}/retrieval/compare`, {

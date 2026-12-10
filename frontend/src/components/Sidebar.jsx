@@ -1,6 +1,6 @@
 import React from 'react';
 import { useApp } from '../context/AppContext';
-import { MessageSquare, Folder, Plus } from 'lucide-react';
+import { MessageSquare, Folder, Plus, BarChart3, FileText } from 'lucide-react';
 
 export default function Sidebar() {
   const {
@@ -70,6 +70,18 @@ export default function Sidebar() {
             </span>
           )}
         </button>
+
+        <button
+          onClick={() => setActiveTab('evaluate')}
+          className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-md text-xs font-normal transition-colors ${
+            activeTab === 'evaluate'
+              ? 'bg-[#2A2A2A] text-[#FFFFFF]'
+              : 'text-[#B4B4B4] hover:bg-[#212121] hover:text-[#ECECEC]'
+          }`}
+        >
+          <BarChart3 className="w-3.5 h-3.5 text-[#B4B4B4]" />
+          <span>Evaluation</span>
+        </button>
       </nav>
 
       {/* Uploaded Documents List */}
@@ -93,7 +105,7 @@ export default function Sidebar() {
                 title={doc.original_name}
               >
                 <div className="flex items-center gap-2 truncate">
-                  <span className="text-xs">📄</span>
+                  <FileText className="w-3.5 h-3.5 text-[#8E8E8E] shrink-0" />
                   <span className="truncate">{doc.original_name}</span>
                 </div>
                 <span className="text-[10px] text-[#8E8E8E] shrink-0 ml-1.5">{doc.total_pages}p</span>
