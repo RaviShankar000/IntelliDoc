@@ -34,6 +34,7 @@
 12. [Document Scoping & Filtering](#12-document-scoping--filtering)
 13. [Document Lifecycle & Cleanup](#13-document-lifecycle--cleanup)
 14. [API Endpoints](#14-api-endpoints)
+- [Screenshots & Test Report](#screenshots)
 15. [Benchmark Results](#15-benchmark-results)
 16. [Project Structure](#16-project-structure)
 17. [Installation & Local Setup](#17-installation--local-setup)
@@ -64,7 +65,7 @@ IntelliDoc addresses this with:
 
 ### Backend
 
-| Component | Technology | Exact Version |
+| Component | Technology | Version (tested; `requirements.txt` sets minimums) |
 |---|---|---|
 | Language | Python | 3.9.6 |
 | Web Framework | FastAPI | 0.128.8 |
@@ -78,14 +79,14 @@ IntelliDoc addresses this with:
 | BM25 Engine | rank-bm25 (`BM25Okapi`) | 0.2.2 |
 | Cross-Encoder | `cross-encoder/ms-marco-MiniLM-L-6-v2` | HuggingFace Hub |
 | LLM Gateway | OpenRouter API | REST |
-| Default LLM | `anthropic/claude-3.5-sonnet` | via OpenRouter |
+| Default LLM | `LLM_PROVIDER=auto`: Groq `openai/gpt-oss-120b` if `GROQ_API_KEY` is set, else OpenRouter `meta-llama/llama-3.3-70b-instruct`, else Hugging Face, else offline extractive fallback | Groq / OpenRouter / HF / Ollama |
 | HTTP Client | httpx | 0.28.1 |
 | Environment | python-dotenv | ≥1.0.0 |
 | Testing | pytest | ≥7.4.0 |
 
 ### Frontend
 
-| Component | Technology | Exact Version |
+| Component | Technology | Version (tested; `requirements.txt` sets minimums) |
 |---|---|---|
 | UI Framework | React | 19.2.8 |
 | Build Tool | Vite | 8.2.2 |
@@ -198,25 +199,25 @@ The full 8-stage production pipeline. Combines dense semantic matching with spar
 ---
 
 ### Mode 3: Agentic RAG (`agentic_rag`)
-**Pipeline:** Custom 7-node Python workflow with iterative retrieval up to 3 iterations
+**Pipeline:** Custom Python workflow with iterative retrieval (up to `MAX_AGENT_ITERATIONS`, default 3). Each retry adds a new query variant (keyword-only form, then individual key terms) and widens the candidate pool.
 
 See [Section 9](#9-agentic-rag-workflow) for full details.
 
 ---
 
 ### Mode 4: Structure-Aware (`structure_aware`)
-**Pipeline:** PDF heading tree construction → section node navigation → targeted chunk retrieval → LLM
+**Pipeline:** PDF heading tree construction → section node navigation → targeted chunk retrieval → rerank + relevance gate → LLM → verification
 
-Builds a hierarchical section tree from the document's heading structure. Navigates directly to the relevant section node before reading chunks, preventing irrelevant page bleed in long structured documents.
+Builds a section tree from the document's headings and navigates to the section whose title shares the most content words with the question. If no heading matches, all chunks of the document are ranked instead. Works on PDFs only — when no PDF is in scope the request is answered with Advanced RAG and the trace says so.
 
 Implemented in: `app/pageindex/structure_retriever.py` (`StructureAwareRetriever`)
 
 ---
 
 ### Mode 5: RLM Mode (`rlm_mode`)
-**Pipeline:** Active context exploration via sandboxed tool-call simulation
+**Pipeline (experimental):** keyword-driven context exploration → rerank + relevance gate → LLM → verification
 
-The RLM (Retrieval Language Model) explorer implements tool-call-style context inspection where the system selects and inspects targeted context windows via `search_context` and `slice_pages` simulation.
+A deterministic controller runs `search_context(term)` for each content word of the question, ranks chunks by how many terms they contain, then `slice_pages` pulls the neighbouring page of the best hit (within the same document). The controller is heuristic — the LLM does not choose the tool calls.
 
 Implemented in: `app/rlm/context_explorer.py` (`RLMContextExplorer`)
 
@@ -547,8 +548,8 @@ class AgentState(TypedDict):
 
 | Parameter | Value |
 |---|---|
-| Provider | OpenRouter (`https://openrouter.ai/api/v1`) |
-| Default model | `anthropic/claude-3.5-sonnet` |
+| Providers | Groq, OpenRouter, Hugging Face (API or local), Ollama — all OpenAI-compatible `/chat/completions` except Ollama |
+| Default model | Chosen by `LLM_PROVIDER=auto` (Groq `openai/gpt-oss-120b` → OpenRouter `meta-llama/llama-3.3-70b-instruct` → HF → offline fallback) |
 | API style | OpenAI-compatible `/chat/completions` POST |
 | Temperature | **0.1** (near-deterministic) |
 | Max tokens | **1000** |
@@ -629,6 +630,8 @@ PDF → PyMuPDF page_idx+1 → ParsedPage.page_number
 
 ## 12. Document Scoping & Filtering
 
+**Session isolation.** The frontend sends a random per-browser `X-Session-Id` header on every request. Each session only lists, queries, deletes and inspects its own uploads plus the shared sample dataset. Every chat request is scoped to that visible set before retrieval (`scope_request()` in `routes_chat.py`), so another session's documents — or stale vectors left in Chroma — can never be retrieved.
+
 **Function:** `resolve_document_filter(query, registry)` in `app/api/routes_chat.py`
 
 When a user asks a question, IntelliDoc detects whether the query **explicitly references a document by name** and scopes retrieval to that document.
@@ -659,13 +662,14 @@ IntelliDoc tracks document usage and automatically removes inactive documents to
 |---|---|---|
 | Document TTL | **600 seconds** (10 minutes) | `DOCUMENT_TTL_SECONDS` |
 | Cleanup check interval | **15 seconds** | `DOCUMENT_CLEANUP_INTERVAL_SECONDS` |
-| Cleanup mechanism | Background thread | `cleanup_manager.start_worker()` |
+| Cleanup mechanism | Async worker (deletion runs in a worker thread) | `cleanup_manager.start_worker()` |
+| Exempt | Shared sample dataset | — |
 
 **Lifecycle:**
 1. Document is uploaded → added to `DOCUMENT_REGISTRY` + `CHUNK_REGISTRY` → indexed in ChromaDB + BM25
 2. Every successful query that uses a document → `last_used_at` is updated
 3. Background thread checks every 15s → documents not accessed within 600s are removed from ChromaDB, BM25 re-indexed, `DOCUMENT_REGISTRY` and `CHUNK_REGISTRY` cleared
-4. On server startup → `rehydrate_documents_from_disk()` restores previously uploaded files from disk
+4. On server startup → `rehydrate_documents_from_disk()` restores previously uploaded files from disk, together with their owner session and `uploaded_at`/`last_used_at` (stored in a hidden `.{doc_id}.meta` file), so restarts do not reset the TTL. Existing vectors are reused instead of re-embedding, and vectors belonging to no restored document are pruned from Chroma.
 
 ---
 
@@ -675,9 +679,10 @@ IntelliDoc tracks document usage and automatically removes inactive documents to
 
 | Method | Endpoint | Description |
 |---|---|---|
-| `POST` | `/api/documents/upload` | Upload one or more PDF files |
-| `GET` | `/api/documents` | List all indexed documents |
-| `DELETE` | `/api/documents/{document_id}` | Delete a specific document |
+| `POST` | `/api/documents/upload` | Upload one PDF, CSV or JSON file (indexed in the background) |
+| `GET` | `/api/documents/status/{document_id}` | Poll indexing status |
+| `GET` | `/api/documents` | List documents visible to this session |
+| `DELETE` | `/api/documents/{document_id}` | Delete one of this session's documents (the shared sample returns 403) |
 | `GET` | `/api/documents/{document_id}/chunks` | Get all chunks for a document |
 
 ### Chat
@@ -712,6 +717,29 @@ IntelliDoc tracks document usage and automatically removes inactive documents to
 |---|---|---|
 | `GET` | `/api/health` | Health check (returns connected models) |
 | `GET` | `/` | Root status check |
+
+---
+
+## Screenshots
+
+Captured from the Streamlit app running against `university_faq.csv` with Groq `openai/gpt-oss-120b`.
+
+| | |
+|---|---|
+| **Factual question — grounded answer, citations, similarity scores**<br>![Factual answer](screenshots/02_factual_answer_with_sources.png) | **Retrieved source rows with cosine & rerank scores**<br>![Retrieved rows](screenshots/03_retrieved_source_rows.png) |
+| **Paraphrased question**<br>![Paraphrased](screenshots/04_paraphrased_question.png) | **Out-of-dataset question — refused**<br>![Refusal](screenshots/05_out_of_dataset_refusal.png) |
+| **Dataset cleaning stats & preview (Pandas)**<br>![Dataset](screenshots/07_dataset_cleaning_preview.png) | **Evaluation page — labelled benchmark**<br>![Evaluation](screenshots/08_evaluation_benchmark.png) |
+| **Retrieval pipeline trace**<br>![Pipeline](screenshots/06_pipeline_trace.png) | **Per-question evaluation results**<br>![Per-question](screenshots/09_evaluation_per_question.png) |
+
+### Dataset chatbot test report
+
+[`TEST_REPORT.md`](TEST_REPORT.md) is generated by `backend/run_dataset_test_report.py`: 12 labelled questions (5 factual, 4 paraphrased, 3 out-of-dataset) with expected answer, actual answer, the FAQ row that should be retrieved, and whether the answer was correctly grounded. Latest run (Groq `openai/gpt-oss-120b`):
+
+| Mode | Retrieval hit rate | Answer accuracy | Refusal accuracy | Correctly grounded |
+|---|---:|---:|---:|---:|
+| Basic RAG | 100% | 100% | 100% | 12/12 |
+| Advanced RAG | 100% | 100% | 100% | 12/12 |
+| Agentic RAG | 100% | 100% | 100% | 12/12 |
 
 ---
 
@@ -832,6 +860,8 @@ IntelliDoc/
 │       │
 │       ├── rlm/
 │       │   └── context_explorer.py   # RLMContextExplorer
+│       ├── evaluation/
+│       │   └── benchmark.py          # Labelled 12-question benchmark + retrieval/answer scoring
 │       │
 │       ├── api/
 │       │   ├── routes_documents.py   # /api/documents endpoints + DOCUMENT_REGISTRY
@@ -859,6 +889,7 @@ IntelliDoc/
 │       └── ...                       # React components (Chat, Datasets, Evaluation)
 
 ├── TEST_REPORT.md                    # 12-question evaluation report (Factual, Paraphrased, Out-of-Dataset)
+├── screenshots/                      # Screenshots of the working Streamlit chatbot
 └── data/
     ├── datasets/
     │   └── university_faq.csv        # Sample University FAQ CSV dataset (cleaned via Pandas)
@@ -914,6 +945,18 @@ The Streamlit UI launches at `http://localhost:8501` with:
 - Pre-loaded `data/datasets/university_faq.csv` (cleaned with Pandas) + upload-your-own `.csv` / `.json` / `.pdf`
 - Multiple open-weight LLM options (Groq Llama 3.3 / GPT-OSS, Ollama, Hugging Face, OpenRouter)
 - Retrieved source rows, cosine similarity scores, source citations, conversation history, and an Evaluation tab
+- Evaluation tab: runs the labelled 12-question benchmark (`app/evaluation/benchmark.py`) in one or more retrieval modes and reports retrieval hit rate, MRR, answer accuracy, refusal accuracy and grounding
+
+The dark theme is pinned in `backend/.streamlit/config.toml`, so run `streamlit` from the `backend/` directory.
+
+### Regenerate the test report
+
+```bash
+# From backend/ directory — uses the LLM configured in backend/.env (e.g. GROQ_API_KEY)
+python run_dataset_test_report.py   # writes ../TEST_REPORT.md
+```
+
+LLM calls that hit a rate limit (HTTP 429) or a transient 5xx are retried up to 3 times, waiting as long as the provider asks. If an answer still has to come from the offline fallback, the report says so.
 
 ### 5. Start FastAPI Backend + React Frontend (Optional Full-Stack Mode)
 
@@ -959,7 +1002,11 @@ Frontend starts at `http://localhost:5173`.
 | `RERANK_TOP_K` | No | `5` | Number of chunks to keep after reranking |
 | `DOCUMENT_TTL_SECONDS` | No | `600` | Seconds before an unused document expires |
 | `DOCUMENT_CLEANUP_INTERVAL_SECONDS` | No | `15` | Cleanup check frequency |
-| `DEBUG_MODE` | No | `True` | Enables detailed console logging |
+| `DEBUG_MODE` | No | `false` | Enables detailed console logging (prints queries and document snippets — keep off in production) |
+| `MAX_AGENT_ITERATIONS` | No | `3` | Max retrieval passes in Agentic RAG |
+| `GATE_CE_ACCEPT`, `GATE_CE_SCOPED_MIN`, `GATE_CE_ENTITY_MIN`, `GATE_COSINE_STRONG`, `GATE_COSINE_SCOPED`, `GATE_CONTROL_GAP` | No | `0.0`, `-8.5`, `-8.0`, `0.38`, `0.20`, `4.7` | Relevance-gate thresholds (see Section 8). Calibrated on a small labelled set — recalibrate for your documents |
+| `ALLOWED_ORIGIN_REGEX` | No | `https://intellidoc[a-z0-9-]*\.vercel\.app` | Regex of extra CORS origins (Vercel preview URLs) |
+| `AUTO_LOAD_SAMPLE_DATASET` | No | `true` | Load the shared University FAQ dataset at startup |
 | `FRONTEND_URL` | No | `""` | Comma-separated additional CORS origins |
 
 ---
@@ -972,6 +1019,8 @@ source venv/bin/activate
 PYTHONPATH=. pytest tests/ -v
 ```
 
+Tests run against a temporary Chroma/upload directory (`tests/conftest.py`) and the offline extractive LLM fallback, so they never touch `data/` or call a paid API. Set `INTELLIDOC_TEST_LIVE_LLM=1` to use the providers from `.env`.
+
 ### Test Coverage
 
 | File | Tests | Coverage |
@@ -981,6 +1030,8 @@ PYTHONPATH=. pytest tests/ -v
 | `test_api.py` | ~2 | Health endpoint, basic API smoke test |
 | `test_ingestion.py` | ~2 | PDF parse, chunk count |
 | `test_retrieval.py` | ~2 | Basic retrieval smoke test |
+| `test_evaluation.py` | 3 | Benchmark labels match dataset rows, offline benchmark scoring, fact matching tolerant of LLM formatting |
+| `test_fixes.py` | 13 | Session isolation, filename sanitising, Structure-Aware CSV fallback and section navigation, RLM keyword exploration, vector pruning, restart rehydration (ownership, TTL, vector reuse), citation numbering, thread-local LLM state, BM25 concurrent re-indexing, agentic re-planning, LLM rate-limit retry |
 
 ### Test Dataset
 
@@ -1068,7 +1119,7 @@ The React frontend is deployed on Vercel. The backend URL is configured via an e
 | Agentic BM25 top-K | 15 per sub-query | `langgraph_rag.py:L176` |
 | Agentic RRF top-K | 15 per sub-query | `langgraph_rag.py:L178` |
 | Agentic rerank top-K | 6 | `langgraph_rag.py:L194` |
-| Context sufficiency threshold | score > 0.4 OR ≥3 chunks | `langgraph_rag.py:L226` |
+| Context sufficiency threshold | top CE score ≥ `GATE_CE_ACCEPT` (fallback scorer: > 0.4) OR ≥ 2 accepted chunks | `langgraph_rag.py` (`_node_check_context`) |
 | Irrelevance threshold (no scope) | CE < -4.5 | `langgraph_rag.py:L203` |
 
 ---
@@ -1080,7 +1131,9 @@ The React frontend is deployed on Vercel. The backend URL is configured via an e
 | **50-page limit** | Documents exceeding 50 pages are rejected at upload time (`pdf_parser.py:L72-74`) |
 | **Image-only PDFs** | PyMuPDF `get_text("text")` extracts text only — scanned/image PDFs with no text layer produce empty chunks |
 | **BM25 not persistent** | BM25 index is in-memory and is rebuilt from `CHUNK_REGISTRY` on each server startup. Documents not rehydrated from disk will not be in BM25. |
-| **LLM latency** | LLM round-trip (Claude 3.5 Sonnet via OpenRouter) not measured in local benchmark — production latency depends on OpenRouter API response time |
+| **LLM latency** | LLM round-trip not measured in the local benchmark — production latency depends on the provider (Groq / OpenRouter / HF) |
+| **Per-browser sessions, not accounts** | Each browser gets a random `X-Session-Id` (stored in `localStorage`) and only sees its own uploads plus the shared sample dataset. This is isolation, not authentication: anyone who obtains a session id can use it. Clients without the header share a `public` session |
+| **Legacy uploads** | Files in `data/uploads/` without an ownership record (`.{doc_id}.meta`, written since session support) are restored as hidden and expire through the normal TTL |
 | **No NDCG / MAP** | Retrieval evaluation only includes Recall@K and MRR on a synthetic 4-page dataset — graded relevance metrics not available |
 | **Concurrent uploads** | A module-level lock serializes embedding writes to prevent RAM spikes, which may cause queuing under concurrent uploads |
 | **Railway 512 MB RAM** | Total process RSS with both models loaded is ~264 MB. Large documents or many concurrent users may approach the limit. |
