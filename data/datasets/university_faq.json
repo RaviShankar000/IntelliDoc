@@ -1,0 +1,284 @@
+{
+  "records": [
+    {
+      "id": "FAQ-001",
+      "category": "Admissions",
+      "question": "What is the application deadline for Fall undergraduate admissions?",
+      "answer": "The regular application deadline for Fall undergraduate admissions is March 15 each year. Early action applications must be submitted by November 30.",
+      "department": "Admissions Office",
+      "contact_email": "admissions@greenfield.edu"
+    },
+    {
+      "id": "FAQ-002",
+      "category": "Admissions",
+      "question": "What are the minimum eligibility criteria for B.Tech Computer Science?",
+      "answer": "Applicants must have completed 10+2 or equivalent with Physics, Chemistry, and Mathematics with at least 65% aggregate marks and a valid university entrance score.",
+      "department": "Admissions Office",
+      "contact_email": "admissions@greenfield.edu"
+    },
+    {
+      "id": "FAQ-003",
+      "category": "Admissions",
+      "question": "How can international students apply for graduate programs?",
+      "answer": "International applicants must submit official transcripts, English proficiency scores (IELTS 6.5 or TOEFL iBT 85), two recommendation letters, and a statement of purpose via the online portal.",
+      "department": "International Desk",
+      "contact_email": "intl@greenfield.edu"
+    },
+    {
+      "id": "FAQ-004",
+      "category": "Admissions",
+      "question": "Is there an application fee waiver for economically weaker students?",
+      "answer": "Yes, applicants from households with annual income below $15,000 (or equivalent) can request a 100% application fee waiver by uploading an official income certificate before March 1.",
+      "department": "Admissions Office",
+      "contact_email": "admissions@greenfield.edu"
+    },
+    {
+      "id": "FAQ-005",
+      "category": "Admissions",
+      "question": "Can I transfer credits from another accredited university?",
+      "answer": "Yes, up to 30% of total program credits can be transferred for courses completed with a grade of B or higher at an accredited institution, subject to syllabus equivalence review.",
+      "department": "Registrar Office",
+      "contact_email": "registrar@greenfield.edu"
+    },
+    {
+      "id": "FAQ-006",
+      "category": "Tuition & Fees",
+      "question": "What is the annual tuition fee for undergraduate engineering programs?",
+      "answer": "Annual tuition for B.Tech programs is $6,200 per academic year for domestic students and $9,800 per academic year for international students, payable in two semester installments.",
+      "department": "Finance Office",
+      "contact_email": "billing@greenfield.edu"
+    },
+    {
+      "id": "FAQ-007",
+      "category": "Tuition & Fees",
+      "question": "What is the refund policy if a student withdraws before classes start?",
+      "answer": "Students withdrawing at least 14 days before the semester start date receive a 90% tuition refund. Withdrawals within the first 14 days of classes receive a 50% refund; no refund is issued after week two.",
+      "department": "Finance Office",
+      "contact_email": "billing@greenfield.edu"
+    },
+    {
+      "id": "FAQ-008",
+      "category": "Tuition & Fees",
+      "question": "Are late fee penalties charged for delayed semester payments?",
+      "answer": "A flat late fee of $50 is applied if semester tuition is not paid within 10 calendar days after the due date. Students facing hardship can apply for a two-week payment extension.",
+      "department": "Finance Office",
+      "contact_email": "billing@greenfield.edu"
+    },
+    {
+      "id": "FAQ-009",
+      "category": "Scholarships",
+      "question": "What merit scholarships are available for incoming freshmen?",
+      "answer": "Incoming freshmen scoring in the top 5% of the entrance exam receive the Chancellor's Merit Scholarship covering 75% of tuition. Top 15% scorers receive a 40% tuition scholarship.",
+      "department": "Scholarship Cell",
+      "contact_email": "scholarships@greenfield.edu"
+    },
+    {
+      "id": "FAQ-010",
+      "category": "Scholarships",
+      "question": "How do students maintain their merit scholarship in subsequent years?",
+      "answer": "Scholarship recipients must maintain a minimum cumulative GPA of 3.4 out of 4.0 and have zero disciplinary infractions at the end of each academic year.",
+      "department": "Scholarship Cell",
+      "contact_email": "scholarships@greenfield.edu"
+    },
+    {
+      "id": "FAQ-011",
+      "category": "Scholarships",
+      "question": "Are research assistantships funded for M.S. and Ph.D. students?",
+      "answer": "Full-time Ph.D. students receive a monthly stipend of $1,800 plus full tuition waiver. Selected M.S. thesis students receive a $900 monthly research assistantship stipend.",
+      "department": "Graduate Studies",
+      "contact_email": "gradstudies@greenfield.edu"
+    },
+    {
+      "id": "FAQ-012",
+      "category": "Academics & Grading",
+      "question": "What grading scale does Greenfield University follow?",
+      "answer": "The university uses a 4.0 GPA scale: A (4.0, 90-100%), A- (3.7, 85-89%), B+ (3.3, 80-84%), B (3.0, 75-79%), C+ (2.5, 65-74%), C (2.0, 55-64%), D (1.0, 50-54%), and F (0.0, below 50%).",
+      "department": "Academic Affairs",
+      "contact_email": "academics@greenfield.edu"
+    },
+    {
+      "id": "FAQ-013",
+      "category": "Academics & Grading",
+      "question": "What is the minimum attendance requirement to sit for final exams?",
+      "answer": "Students must maintain at least 75% attendance in each registered course to be eligible for end-semester examinations. Medical exemptions up to 10% may be granted with Dean approval.",
+      "department": "Academic Affairs",
+      "contact_email": "academics@greenfield.edu"
+    },
+    {
+      "id": "FAQ-014",
+      "category": "Academics & Grading",
+      "question": "Can undergraduate students pursue a minor alongside their major?",
+      "answer": "Yes, students with a GPA of 2.8 or higher after their second semester may declare a minor in Data Science, Economics, Robotics, or Digital Design by completing 18 additional credits.",
+      "department": "Academic Affairs",
+      "contact_email": "academics@greenfield.edu"
+    },
+    {
+      "id": "FAQ-015",
+      "category": "Academics & Grading",
+      "question": "How do I add or drop a course after semester registration?",
+      "answer": "Students can add or drop courses freely during the first 10 instructional days via the Student ERP portal. Drops after day 10 and before week 6 are recorded as 'W' (Withdrawn) on the transcript.",
+      "department": "Registrar Office",
+      "contact_email": "registrar@greenfield.edu"
+    },
+    {
+      "id": "FAQ-016",
+      "category": "Examinations",
+      "question": "How can I apply for re-evaluation of an end-semester answer script?",
+      "answer": "Re-evaluation requests must be submitted within 7 working days of grade publication along with a $15 per-course processing fee, which is refunded if the grade increases.",
+      "department": "Controller of Exams",
+      "contact_email": "exams@greenfield.edu"
+    },
+    {
+      "id": "FAQ-017",
+      "category": "Examinations",
+      "question": "What happens if a student misses a final exam due to a medical emergency?",
+      "answer": "Students who miss an exam due to hospitalization or verified medical emergencies must submit medical documentation within 72 hours to qualify for a supplementary makeup exam held 3 weeks later.",
+      "department": "Controller of Exams",
+      "contact_email": "exams@greenfield.edu"
+    },
+    {
+      "id": "FAQ-018",
+      "category": "Hostel & Campus",
+      "question": "Is on-campus hostel accommodation guaranteed for first-year students?",
+      "answer": "Yes, all first-year undergraduate and international students who submit the housing form before June 10 are guaranteed on-campus residence hall placement.",
+      "department": "Housing Office",
+      "contact_email": "housing@greenfield.edu"
+    },
+    {
+      "id": "FAQ-019",
+      "category": "Hostel & Campus",
+      "question": "What facilities are included in the campus hostel fee?",
+      "answer": "The annual housing fee of $2,400 includes a furnished twin-sharing room, high-speed Wi-Fi, 24/7 security, laundry rooms, and three daily dining hall meals.",
+      "department": "Housing Office",
+      "contact_email": "housing@greenfield.edu"
+    },
+    {
+      "id": "FAQ-020",
+      "category": "Hostel & Campus",
+      "question": "What are the campus shuttle bus operating hours?",
+      "answer": "Free electric campus shuttles run every 15 minutes from 7:00 AM to 10:30 PM on weekdays and every 30 minutes from 8:00 AM to 8:00 PM on weekends.",
+      "department": "Transport Services",
+      "contact_email": "transport@greenfield.edu"
+    },
+    {
+      "id": "FAQ-021",
+      "category": "Library & Labs",
+      "question": "What are the operating hours of the Central Library?",
+      "answer": "The Central Library is open Monday through Saturday from 8:00 AM to 11:00 PM, and Sundays from 10:00 AM to 8:00 PM. During final exam weeks, reading halls remain open 24/7.",
+      "department": "Central Library",
+      "contact_email": "library@greenfield.edu"
+    },
+    {
+      "id": "FAQ-022",
+      "category": "Library & Labs",
+      "question": "How many books can undergraduate and graduate students borrow at once?",
+      "answer": "Undergraduate students may borrow up to 6 books for 14 days, while graduate students and faculty may borrow up to 12 books for 30 days. Remote access to IEEE, ACM, and Springer journals is included.",
+      "department": "Central Library",
+      "contact_email": "library@greenfield.edu"
+    },
+    {
+      "id": "FAQ-023",
+      "category": "Library & Labs",
+      "question": "How do students book time on the AI & GPU Compute Cluster?",
+      "answer": "Students enrolled in AI/ML courses or thesis research can request GPU compute quotas (NVIDIA A100 nodes) through the HPC Portal with faculty advisor approval.",
+      "department": "IT & HPC Support",
+      "contact_email": "hpc@greenfield.edu"
+    },
+    {
+      "id": "FAQ-024",
+      "category": "Placements & Internships",
+      "question": "What is the average placement package and placement rate for recent graduates?",
+      "answer": "For the graduating class of 2025, 91.4% of eligible students were placed with an average annual package of $78,500 and a highest package of $165,000.",
+      "department": "Career Services",
+      "contact_email": "careers@greenfield.edu"
+    },
+    {
+      "id": "FAQ-025",
+      "category": "Placements & Internships",
+      "question": "Is a summer internship mandatory for B.Tech students?",
+      "answer": "Yes, all B.Tech students must complete an industry internship or supervised research internship of at least 8 weeks between their 6th and 7th semesters, worth 4 academic credits.",
+      "department": "Career Services",
+      "contact_email": "careers@greenfield.edu"
+    },
+    {
+      "id": "FAQ-026",
+      "category": "Placements & Internships",
+      "question": "Which top companies recruit on campus?",
+      "answer": "Over 140 companies recruit annually at Greenfield University, including Microsoft, Google, Adobe, Atlassian, Deloitte, Cisco, and Bosch.",
+      "department": "Career Services",
+      "contact_email": "careers@greenfield.edu"
+    },
+    {
+      "id": "FAQ-027",
+      "category": "Student Support",
+      "question": "What mental health and counseling services are available on campus?",
+      "answer": "The Student Wellness Center provides free, confidential individual counseling, stress management workshops, and a 24/7 crisis helpline for all enrolled students.",
+      "department": "Wellness Center",
+      "contact_email": "wellness@greenfield.edu"
+    },
+    {
+      "id": "FAQ-028",
+      "category": "Student Support",
+      "question": "How do I obtain an official transcript or bonafide enrollment certificate?",
+      "answer": "Digital transcripts and bonafide certificates can be requested via the Student ERP portal and are issued with QR verification within 2 working days.",
+      "department": "Registrar Office",
+      "contact_email": "registrar@greenfield.edu"
+    },
+    {
+      "id": "FAQ-029",
+      "category": "Student Support",
+      "question": "What student clubs and technical societies exist at Greenfield University?",
+      "answer": "Greenfield hosts 45+ active student organizations including the AI & Robotics Society, ACM Student Chapter, Debate Union, Entrepreneurship Cell, and Green Campus Club.",
+      "department": "Student Life",
+      "contact_email": "studentlife@greenfield.edu"
+    },
+    {
+      "id": "FAQ-030",
+      "category": "IT & Campus Tech",
+      "question": "How do new students activate their university email and Wi-Fi credentials?",
+      "answer": "New students receive an activation link on their personal email 7 days before orientation to set up their @greenfield.edu SSO account and Eduroam Wi-Fi access.",
+      "department": "IT Helpdesk",
+      "contact_email": "ithelp@greenfield.edu"
+    },
+    {
+      "id": "FAQ-031",
+      "category": "IT & Campus Tech",
+      "question": "Does the university provide licensed software for students?",
+      "answer": "Yes, enrolled students receive free licenses for JetBrains All Products Pack, MATLAB, Microsoft 365, Figma Education, and $100 in cloud compute credits.",
+      "department": "IT Helpdesk",
+      "contact_email": "ithelp@greenfield.edu"
+    },
+    {
+      "id": "FAQ-032",
+      "category": "Research & Innovation",
+      "question": "Can undergraduate students publish research or join faculty labs?",
+      "answer": "Yes, the Undergraduate Research Opportunity Program (UROP) pairs sophomores and juniors with faculty labs and offers up to $1,500 in project micro-grants.",
+      "department": "Research Office",
+      "contact_email": "research@greenfield.edu"
+    },
+    {
+      "id": "FAQ-033",
+      "category": "Research & Innovation",
+      "question": "Does the university have an incubation center for student startups?",
+      "answer": "Yes, the Greenfield Innovation Hub provides co-working space, legal/IP mentorship, and seed grants up to $25,000 for student-founded startups.",
+      "department": "Innovation Hub",
+      "contact_email": "incubation@greenfield.edu"
+    },
+    {
+      "id": "FAQ-034",
+      "category": "Campus Dining & Health",
+      "question": "Are vegetarian, vegan, and allergen-free meal options available in campus dining halls?",
+      "answer": "Yes, all three campus dining halls label allergens and offer dedicated vegetarian, vegan, gluten-free, and halal meal stations daily.",
+      "department": "Dining Services",
+      "contact_email": "dining@greenfield.edu"
+    },
+    {
+      "id": "FAQ-035",
+      "category": "Campus Dining & Health",
+      "question": "Is health insurance mandatory for enrolled students?",
+      "answer": "Basic campus clinic care is included in student fees, and comprehensive medical insurance ($350/year) is mandatory for international students and optional for domestic students with existing family coverage.",
+      "department": "Health Center",
+      "contact_email": "health@greenfield.edu"
+    }
+  ]
+}
