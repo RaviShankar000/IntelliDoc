@@ -1,3 +1,4 @@
+import html
 import sys
 import tempfile
 from pathlib import Path
@@ -530,6 +531,179 @@ div[data-testid="stChatMessage"] {
     margin-left: 6px;
     font-size: 10px;
 }
+/* ===== React-matching layout (frontend/src/components/*.jsx) ===== */
+/* Sidebar rows: tight spacing, left-aligned, 12px */
+section[data-testid="stSidebar"] div[data-testid="stVerticalBlock"] { gap: 2px !important; }
+section[data-testid="stSidebar"] > div:first-child { padding: 0 8px 56px 8px !important; }
+section[data-testid="stSidebar"] div[data-testid="stHorizontalBlock"] {
+    flex-wrap: nowrap !important; align-items: center !important; gap: 0 !important;
+    height: 56px; padding: 0 4px; margin-bottom: 2px;
+}
+section[data-testid="stSidebar"] div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:first-child { flex: 1 1 auto !important; min-width: 0 !important; }
+section[data-testid="stSidebar"] div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:last-child { flex: 0 0 32px !important; width: 32px !important; min-width: 32px !important; }
+.id-sidebar-brand { font-size: 14px; font-weight: 500; color: #ECECEC; padding: 4px 8px; letter-spacing: -0.01em; }
+section[data-testid="stSidebar"] .stButton > button {
+    width: 100% !important; min-height: 0 !important; padding: 8px 10px !important;
+    font-size: 12px !important; font-weight: 400 !important; color: #B4B4B4 !important;
+    justify-content: flex-start !important; text-align: left !important; gap: 10px !important;
+}
+section[data-testid="stSidebar"] .stButton > button:hover { background-color: #212121 !important; color: #ECECEC !important; }
+section[data-testid="stSidebar"] .stButton > button > div,
+section[data-testid="stSidebar"] .stButton > button div[data-testid="stMarkdownContainer"] {
+    justify-content: flex-start !important; text-align: left !important; min-width: 0 !important;
+}
+section[data-testid="stSidebar"] .stButton > button p {
+    font-size: 12px !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important;
+}
+.st-key-nav_new_chat button { color: #ECECEC !important; }
+.st-key-sb_collapse button {
+    width: 30px !important; height: 30px !important; padding: 0 !important; justify-content: center !important; color: #8E8E8E !important;
+}
+section[data-testid="stSidebar"] div[class*="st-key-rec_"] span[data-testid="stIconMaterial"] { color: #8E8E8E !important; font-size: 14px !important; }
+.id-nav-count {
+    position: relative; height: 0; top: -27px; text-align: right; padding-right: 12px;
+    font-size: 11px; color: #8E8E8E; pointer-events: none;
+}
+section[data-testid="stSidebar"] div[data-testid="stElementContainer"]:has(.id-nav-count) { height: 0 !important; margin: 0 !important; }
+.id-sidebar-label { font-size: 11px; font-weight: 500; color: #8E8E8E; padding: 16px 10px 6px 10px; }
+.id-sidebar-empty { font-size: 12px; color: #8E8E8E; padding: 4px 10px; }
+.id-doc-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    padding: 6px 10px; border-radius: 8px; font-size: 12px; color: #B4B4B4;
+}
+.id-doc-row:hover { background-color: #212121; color: #ECECEC; }
+.id-doc-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.id-doc-name > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.id-doc-badge { font-size: 10px; color: #8E8E8E; background: #212121; padding: 2px 6px; border-radius: 4px; flex-shrink: 0; }
+.id-sidebar-footer {
+    position: fixed; bottom: 0; left: 0; width: 256px; box-sizing: border-box;
+    padding: 12px 16px; border-top: 1px solid #262626; background: #171717;
+    font-size: 11px; color: #8E8E8E; z-index: 5;
+}
+
+/* Header status pill: 11px like the React header */
+.id-live-badge { font-size: 11px !important; padding: 4px 10px !important; }
+
+/* Assistant messages: no avatar, status row, 14px text */
+div[data-testid="stChatMessageAvatarAssistant"],
+div[data-testid="stChatMessageAvatarUser"],
+div[data-testid="stChatMessage"] > div:first-child:has(span[data-testid="stIconMaterial"]) { display: none !important; }
+div[data-testid="stChatMessage"] { padding: 0 !important; gap: 0 !important; max-width: 768px; margin: 0 auto 24px auto !important; }
+div[data-testid="stChatMessage"] div[data-testid="stMarkdownContainer"] p,
+div[data-testid="stChatMessage"] div[data-testid="stMarkdownContainer"] li { font-size: 14px !important; line-height: 1.65 !important; color: #ECECEC; }
+.id-meta-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 11px; margin-bottom: 8px; }
+.id-meta-row .id-ground-ok, .id-meta-row .id-ground-warn { display: inline-flex; align-items: center; gap: 4px; margin: 0; }
+.id-model-pill { color: #8E8E8E; background: #171717; border: 1px solid #303030; padding: 1px 8px; border-radius: 4px; }
+.id-latency { color: #8E8E8E; }
+.id-user-bubble { max-width: 768px; margin: 8px auto 24px auto; }
+.id-user-pill { font-size: 14px; border-radius: 24px; }
+
+/* Prompt pill: React order "+ | text | Hybrid RAG v | (send)" — the send
+   button lives inside st.chat_input, so pin it to the pill's right edge. */
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) {
+    position: relative !important; max-width: 768px !important; padding: 6px 48px 6px 8px !important; min-height: 52px !important;
+}
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) > div[data-testid="stColumn"]:nth-child(2),
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) > div[data-testid="stColumn"]:nth-child(2) *:not(button):not(svg):not(path) {
+    position: static !important; overflow: visible !important;
+}
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) button[data-testid="stChatInputSubmitButton"] {
+    position: absolute !important; right: 8px !important; top: 50% !important; transform: translateY(-50%) !important;
+    width: 32px !important; height: 32px !important; margin: 0 !important;
+    background-color: #ECECEC !important; color: #0D0D0D !important;
+}
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) button[data-testid="stChatInputSubmitButton"]:disabled {
+    background-color: #303030 !important; color: #8E8E8E !important;
+}
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) div[data-testid="stChatInput"] textarea::placeholder { color: #8E8E8E !important; }
+.id-status-line { max-width: 768px !important; }
+
+/* Once a chat has started, dock the prompt bar at the bottom (React layout). */
+div[data-testid="stElementContainer"]:has(.id-bottom-dock-marker) { height: 0 !important; margin: 0 !important; }
+.stApp:has(.id-bottom-dock-marker) div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) {
+    position: fixed !important; z-index: 60 !important; bottom: 44px !important;
+    left: calc(var(--id-main-left) + (100vw - var(--id-main-left)) / 2) !important; transform: translateX(-50%) !important;
+    width: min(768px, calc(100vw - var(--id-main-left) - 48px)) !important;
+}
+.stApp:has(.id-bottom-dock-marker) .id-status-line {
+    position: fixed; z-index: 60; bottom: 16px; margin: 0 !important;
+    left: calc(var(--id-main-left) + (100vw - var(--id-main-left)) / 2); transform: translateX(-50%);
+    width: min(768px, calc(100vw - var(--id-main-left) - 48px));
+}
+.id-bottom-fade {
+    position: fixed; z-index: 55; bottom: 0; right: 0; left: var(--id-main-left);
+    height: 112px; background: #0D0D0D; pointer-events: none;
+}
+.stApp:has(.id-bottom-dock-marker) .block-container { padding-bottom: 140px !important; }
+/* ---- pass 2: placement fixes ---- */
+div[data-testid="stSidebarHeader"] { display: none !important; }
+.block-container { padding-top: 0 !important; }
+/* Main header row: 56px tall, left = toggle + title, right = pill + Pipeline flush right */
+div[data-testid="stMainBlockContainer"] > div > div > div[data-testid="stHorizontalBlock"]:first-of-type,
+div[data-testid="stHorizontalBlock"]:has(.id-sb-toggle-marker):has(.id-pipe-marker) {
+    height: 56px !important; align-items: center !important; margin-bottom: 0 !important;
+}
+div[data-testid="stHorizontalBlock"]:has(.id-pipe-marker):not(:has(div[data-testid="stHorizontalBlock"])) {
+    justify-content: flex-end !important; align-items: center !important; gap: 10px !important; flex-wrap: nowrap !important;
+}
+div[data-testid="stHorizontalBlock"]:has(.id-pipe-marker):not(:has(div[data-testid="stHorizontalBlock"])) > div[data-testid="stColumn"] {
+    flex: 0 0 auto !important; width: auto !important; min-width: 0 !important;
+}
+div[data-testid="stColumn"]:has(.id-pipe-marker) + div[data-testid="stColumn"] .stButton > button { padding: 6px 12px !important; font-size: 12px !important; gap: 6px !important; }
+div[data-testid="stColumn"]:has(.id-pipe-marker) + div[data-testid="stColumn"] .stButton > button p { font-size: 12px !important; }
+
+/* Sidebar: brand row at the very top, compact 32px rows, React spacing */
+section[data-testid="stSidebar"] > div:first-child { padding-top: 0 !important; }
+section[data-testid="stSidebar"] div[data-testid="stHorizontalBlock"] { height: 56px !important; margin-bottom: 4px !important; }
+.st-key-sb_collapse button { border: none !important; background: transparent !important; }
+.st-key-sb_collapse button:hover { background: #212121 !important; color: #ECECEC !important; }
+section[data-testid="stSidebar"] .stButton > button { height: 32px !important; padding: 0 10px !important; }
+section[data-testid="stSidebar"] .stButton > button > span:first-child { margin: 0 !important; }
+section[data-testid="stSidebar"] .stButton > button p { line-height: 16px !important; margin: 0 !important; }
+.id-nav-count { top: -24px; }
+.id-sidebar-label { padding: 20px 10px 6px 10px; }
+
+/* Prompt pill: "+" icon, borderless mode chip, arrow-up send */
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) button[data-testid="stPopoverButton"] {
+    background: transparent !important; border: none !important; box-shadow: none !important; min-height: 32px !important;
+}
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) > div[data-testid="stColumn"]:first-child button[data-testid="stPopoverButton"] {
+    width: 32px !important; height: 32px !important; padding: 0 !important; border-radius: 9999px !important; justify-content: center !important; color: #B4B4B4 !important;
+}
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) > div[data-testid="stColumn"]:first-child button[data-testid="stPopoverButton"] > div:last-child { display: none !important; }
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) > div[data-testid="stColumn"]:first-child button[data-testid="stPopoverButton"] span[data-testid="stIconMaterial"] { font-size: 18px !important; color: #B4B4B4 !important; }
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) button[data-testid="stPopoverButton"]:hover { background: #2A2A2A !important; color: #ECECEC !important; }
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) > div[data-testid="stColumn"]:last-child button[data-testid="stPopoverButton"] { padding: 6px 10px !important; color: #B4B4B4 !important; font-size: 12px !important; }
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) > div[data-testid="stColumn"]:last-child button[data-testid="stPopoverButton"] p { font-size: 12px !important; }
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) > div[data-testid="stColumn"]:last-child button[data-testid="stPopoverButton"] svg { width: 14px !important; height: 14px !important; color: #8E8E8E !important; }
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) button[data-testid="stChatInputSubmitButton"] svg { display: none !important; }
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) button[data-testid="stChatInputSubmitButton"]::after {
+    content: ""; width: 16px; height: 16px; background-color: currentColor;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12 7-7 7 7'/%3E%3Cpath d='M12 19V5'/%3E%3C/svg%3E") center / contain no-repeat;
+            mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12 7-7 7 7'/%3E%3Cpath d='M12 19V5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+/* ---- pass 3 ---- */
+/* <style>-only markdown blocks still take a row + 1rem gap; collapse them so the
+   header sits on the same 56px line as the sidebar brand (styles still apply). */
+div[data-testid="stMainBlockContainer"] div[data-testid="stElementContainer"]:has(style):not(:has(.id-bottom-dock-marker)):not(:has(.id-pipe-marker)):not(:has(.id-sb-toggle-marker)) {
+    display: none !important;
+}
+div[data-testid="stMainBlockContainer"] > div > div[data-testid="stVerticalBlock"] { gap: 0 !important; }
+div[data-testid="stMainBlockContainer"] > div > div[data-testid="stVerticalBlock"] > div[data-testid="stElementContainer"],
+div[data-testid="stMainBlockContainer"] > div > div[data-testid="stVerticalBlock"] > div[data-testid="stLayoutWrapper"],
+div[data-testid="stMainBlockContainer"] > div > div[data-testid="stVerticalBlock"] > div[data-testid="stHorizontalBlock"] { margin-bottom: 1rem; }
+div[data-testid="stMainBlockContainer"] > div > div[data-testid="stVerticalBlock"] > div[data-testid="stHorizontalBlock"]:first-of-type { margin-bottom: 0; }
+/* Header right: pill and Pipeline button share one centre line */
+div[data-testid="stColumn"]:has(.id-pipe-marker),
+div[data-testid="stColumn"]:has(.id-pipe-marker) + div[data-testid="stColumn"] { display: flex !important; align-items: center !important; }
+div[data-testid="stColumn"]:has(.id-pipe-marker) div[data-testid="stMarkdownContainer"],
+div[data-testid="stColumn"]:has(.id-pipe-marker) div[data-testid="stMarkdown"] { margin: 0 !important; }
+div[data-testid="stColumn"]:has(.id-pipe-marker) + div[data-testid="stColumn"] .stButton > button { height: 30px !important; min-height: 30px !important; }
+.id-live-badge { height: 26px; box-sizing: border-box; }
+div[data-testid="stColumn"]:has(.id-sb-toggle-marker) + div[data-testid="stColumn"] div[data-testid="stElementContainer"],
+div[data-testid="stColumn"]:has(.id-sb-toggle-marker) + div[data-testid="stColumn"] div[data-testid="stMarkdownContainer"],
+div[data-testid="stColumn"]:has(.id-sb-toggle-marker) + div[data-testid="stColumn"] div[data-testid="stMarkdown"] { margin: 0 !important; }
+div[data-testid="stColumn"]:has(.id-sb-toggle-marker) + div[data-testid="stColumn"] > div { justify-content: center !important; }
 </style>
 """
 
@@ -675,17 +849,41 @@ def render_pipeline_drawer(active_trace: Optional[Dict]):
     )
 
 
+def _svg(path: str, size: int = 14, color: str = "currentColor") -> str:
+    return (
+        f'<svg width="{size}" height="{size}" viewBox="0 0 24 24" fill="none" stroke="{color}" '
+        f'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0">{path}</svg>'
+    )
+
+
+ICON_DATABASE = '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/>'
+ICON_FILE = '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>'
+ICON_CHECK = '<path d="M20 6 9 17l-5-5"/>'
+ICON_ALERT = '<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>'
+
+
 def render_assistant_message(content: str, meta: Optional[Dict]):
     status = (meta or {}).get("grounding_status", "Grounded")
     is_grounded = not any(
         w in status.lower() for w in ("insufficient", "unverified", "hallucinated", "contaminated")
     )
-    if status == "Conversational":
-        pass
-    elif is_grounded:
-        st.markdown(f'<div class="id-ground-ok">Grounded Answer ({status})</div>', unsafe_allow_html=True)
-    else:
-        st.markdown('<div class="id-ground-warn">Insufficient Evidence</div>', unsafe_allow_html=True)
+    # Status row, as in the React app: badge · model pill · latency
+    parts = []
+    if status != "Conversational":
+        if is_grounded:
+            parts.append(f'<span class="id-ground-ok">{_svg(ICON_CHECK, 12)} Grounded Answer ({html.escape(status)})</span>')
+        else:
+            parts.append(f'<span class="id-ground-warn">{_svg(ICON_ALERT, 12)} Insufficient Evidence</span>')
+        model = (meta or {}).get("llm_model")
+        if model:
+            provider = (meta or {}).get("llm_provider")
+            label = f"{provider}: {model}" if provider else model
+            parts.append(f'<span class="id-model-pill">{html.escape(label)}</span>')
+    latency = (meta or {}).get("latency_ms")
+    if latency:
+        parts.append(f'<span class="id-latency">· {latency} ms</span>')
+    if parts:
+        st.markdown(f'<div class="id-meta-row">{"".join(parts)}</div>', unsafe_allow_html=True)
 
     st.markdown(content)
 
@@ -775,9 +973,21 @@ def main():
             unsafe_allow_html=True,
         )
 
-    # ── Native Full-Height Edge-to-Edge Sidebar ──
+    # ── Sidebar (mirrors frontend/src/components/Sidebar.jsx) ──
+    active_tab = st.session_state.active_tab
+    st.markdown(
+        f"<style>.st-key-nav_{'docs' if active_tab == 'documents' else 'eval' if active_tab == 'evaluate' else 'none'} button "
+        "{ background-color: #212121 !important; color: #FFFFFF !important; }</style>",
+        unsafe_allow_html=True,
+    )
     with st.sidebar:
-        st.markdown('<div class="id-sidebar-brand">IntelliDoc</div>', unsafe_allow_html=True)
+        brand_col, collapse_col = st.columns([5, 1], vertical_alignment="center")
+        with brand_col:
+            st.markdown('<div class="id-sidebar-brand">IntelliDoc</div>', unsafe_allow_html=True)
+        with collapse_col:
+            if st.button("", icon=":material/dock_to_left:", key="sb_collapse", help="Collapse sidebar"):
+                st.session_state.sidebar_open = False
+                st.rerun()
 
         if st.button("New chat", icon=":material/edit_square:", key="nav_new_chat", width="stretch"):
             if st.session_state.messages:
@@ -799,6 +1009,8 @@ def main():
         if st.button("Documents", icon=":material/folder:", key="nav_docs", width="stretch"):
             st.session_state.active_tab = "documents"
             st.rerun()
+        if st.session_state.active_dataset:
+            st.markdown('<div class="id-nav-count">1</div>', unsafe_allow_html=True)
 
         if st.button("Evaluation", icon=":material/bar_chart:", key="nav_eval", width="stretch"):
             st.session_state.active_tab = "evaluate"
@@ -807,29 +1019,33 @@ def main():
         st.markdown('<div class="id-sidebar-label">Documents</div>', unsafe_allow_html=True)
         if st.session_state.active_dataset:
             ds = st.session_state.active_dataset
-            unit = "r" if ds["file_type"] in {"csv", "json"} else "p"
+            is_dataset = ds["file_type"] in {"csv", "json"}
+            unit = "r" if is_dataset else "p"
+            icon = _svg(ICON_DATABASE, 14, "#10b981") if is_dataset else _svg(ICON_FILE, 14, "#8E8E8E")
             st.markdown(
                 f"""
-                <div class="id-doc-pill">
-                    <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{ds['name']}</span>
+                <div class="id-doc-row" title="{html.escape(ds['name'])}">
+                    <span class="id-doc-name">{icon}<span>{html.escape(ds['name'])}</span></span>
                     <span class="id-doc-badge">{ds['stats']['clean_rows']}{unit}</span>
                 </div>
                 """,
                 unsafe_allow_html=True,
             )
         else:
-            st.caption("No files uploaded")
+            st.markdown('<div class="id-sidebar-empty">No files uploaded</div>', unsafe_allow_html=True)
 
         st.markdown('<div class="id-sidebar-label">Recents</div>', unsafe_allow_html=True)
         if st.session_state.chat_sessions:
             for idx, sess in enumerate(st.session_state.chat_sessions):
-                if st.button(sess["title"], key=f"rec_{idx}", width="stretch"):
+                if st.button(sess["title"], icon=":material/chat_bubble:", key=f"rec_{idx}", width="stretch"):
                     st.session_state.messages = list(sess["messages"])
                     st.session_state.active_trace = sess.get("trace")
                     st.session_state.active_tab = "chat"
                     st.rerun()
         else:
-            st.caption("No recent chats")
+            st.markdown('<div class="id-sidebar-empty">No recent chats</div>', unsafe_allow_html=True)
+
+        st.markdown('<div class="id-sidebar-footer">RAG Assistant • ChromaDB</div>', unsafe_allow_html=True)
 
     # ── Top Header Bar ──
     resolved_prov, resolved_mod = rag_pipeline.llm_client.resolve_provider_and_model(llm_provider, llm_model)
@@ -857,7 +1073,7 @@ def main():
         r_badge, r_pipe = st.columns([2.6, 1.0], gap="small")
         with r_badge:
             st.markdown(
-                f'<span class="id-pipe-marker"></span><div style="text-align:right;padding-top:2px;"><span class="id-live-badge"><span class="id-green-dot"></span>{conn_text}</span></div>',
+                f'<span class="id-pipe-marker"></span><div style="text-align:right;"><span class="id-live-badge"><span class="id-green-dot"></span>{conn_text}</span></div>',
                 unsafe_allow_html=True,
             )
         with r_pipe:
@@ -892,10 +1108,18 @@ def main():
                             with st.chat_message("assistant"):
                                 render_assistant_message(msg["content"], msg.get("meta"))
 
-                # Single Unified ChatGPT-style Prompt Pill (+ | Ask IntelliDoc + ↑ | Mode v)
+                if st.session_state.messages and not st.session_state.pipeline_open:
+                    main_left = "256px" if st.session_state.sidebar_open else "0px"
+                    st.markdown(
+                        f"<style>:root {{ --id-main-left: {main_left}; }}</style>"
+                        '<div class="id-bottom-dock-marker"></div><div class="id-bottom-fade"></div>',
+                        unsafe_allow_html=True,
+                    )
+
+                # Single prompt pill, as in the React app: + | Ask IntelliDoc | Mode v | (send)
                 b_plus, b_input, b_mode = st.columns([0.4, 4.85, 1.45], gap="small")
                 with b_plus:
-                    with st.popover("+", help="Attach CSV, JSON, or PDF"):
+                    with st.popover(":material/add:", help="Attach CSV, JSON, or PDF"):
                         uploaded = st.file_uploader(
                             "Upload CSV, JSON, or PDF",
                             type=["csv", "json", "pdf"],
@@ -1039,7 +1263,7 @@ def main():
                                 "content": resp.answer,
                                 "meta": {
                                     "grounding_status": resp.grounding_status,
-                                    "llm_provider": tech.llm_provider or "fallback",
+                                    "llm_provider": tech.llm_provider,
                                     "llm_model": tech.llm_model,
                                     "latency_ms": tech.execution_time_ms,
                                     "citations": [c.model_dump() for c in resp.citations],
