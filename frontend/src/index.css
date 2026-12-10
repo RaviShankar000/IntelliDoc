@@ -7,7 +7,7 @@
   }
 
   body {
-    background-color: #212121;
+    background-color: #0D0D0D;
     color: #ECECEC;
     min-height: 100vh;
     overflow-x: hidden;
@@ -23,11 +23,11 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #424242;
+  background: #303030;
   border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #555555;
+  background: #424242;
 }
 
 .no-scrollbar::-webkit-scrollbar {

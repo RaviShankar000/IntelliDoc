@@ -12,7 +12,7 @@ export default function MessageBubble({ message, isLastUser, userRef }) {
         ref={isLastUser ? userRef : null}
         className="flex justify-end mb-6 pt-2 scroll-mt-6"
       >
-        <div className="bg-[#2F2F2F] text-[#ECECEC] border border-[#424242] px-4 py-3 rounded-2xl text-xs max-w-2xl leading-relaxed shadow-sm">
+        <div className="bg-[#212121] text-[#ECECEC] border border-[#303030] px-4 py-2.5 rounded-3xl text-sm max-w-2xl leading-relaxed">
           {message.text}
         </div>
       </div>
@@ -56,7 +56,7 @@ export default function MessageBubble({ message, isLastUser, userRef }) {
         </div>
 
         {/* Answer Content */}
-        <div className="text-[#ECECEC] text-xs whitespace-pre-wrap leading-relaxed">
+        <div className="text-[#ECECEC] text-sm whitespace-pre-wrap leading-relaxed">
           {answer}
         </div>
 
@@ -71,7 +71,7 @@ export default function MessageBubble({ message, isLastUser, userRef }) {
                 <button
                   key={c.citation_id}
                   onClick={() => setSelectedCitation(c)}
-                  className="text-xs text-[#ECECEC] hover:bg-[#383838] font-normal flex items-center gap-1.5 bg-[#2F2F2F] border border-[#424242] px-2.5 py-1 rounded transition-colors"
+                  className="text-xs text-[#ECECEC] hover:bg-[#2A2A2A] font-normal flex items-center gap-1.5 bg-[#171717] border border-[#262626] px-2.5 py-1 rounded-full transition-colors"
                 >
                   <span>
                     [{c.citation_id}] {c.document_name} — {c.row_data ? `Row ${c.page_number}` : `Page ${c.page_number}`}

@@ -38,7 +38,8 @@ export default function EvaluationPage() {
   };
 
   return (
-    <div className="flex-1 p-6 bg-[#212121] overflow-y-auto max-w-5xl mx-auto space-y-6 text-[#ECECEC]">
+    <div className="flex-1 p-6 bg-[#0D0D0D] overflow-y-auto w-full text-[#ECECEC]">
+      <div className="max-w-5xl mx-auto space-y-6">
       <div>
         <h1 className="text-lg font-medium text-[#ECECEC]">Retrieval & Answer Quality Evaluation</h1>
         <p className="text-xs text-[#8E8E8E] mt-0.5">
@@ -138,6 +139,7 @@ export default function EvaluationPage() {
           })}
         </div>
       )}
+      </div>
     </div>
   );
 }

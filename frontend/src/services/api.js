@@ -1,6 +1,38 @@
 const RAW_URL = import.meta.env.VITE_API_URL || (import.meta.env.PROD ? 'https://intellidoc-backend-production.up.railway.app' : 'http://localhost:8000');
 const API_BASE_URL = `${RAW_URL.replace(/\/$/, '')}/api`;
 
+// Each browser gets its own random session id. The backend only shows a session
+// its own uploads (plus the shared sample dataset).
+const SESSION_STORAGE_KEY = 'intellidoc_session_id';
+
+function generateSessionId() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `s-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
+function loadSessionId() {
+  try {
+    const existing = localStorage.getItem(SESSION_STORAGE_KEY);
+    if (existing && /^[A-Za-z0-9_-]{8,64}$/.test(existing)) return existing;
+    const fresh = generateSessionId();
+    localStorage.setItem(SESSION_STORAGE_KEY, fresh);
+    return fresh;
+  } catch (_) {
+    return generateSessionId(); // storage blocked: session lasts for this page load
+  }
+}
+
+const SESSION_ID = loadSessionId();
+
+function apiFetch(path, options = {}) {
+  return fetch(`${API_BASE_URL}${path}`, {
+    ...options,
+    headers: { ...(options.headers || {}), 'X-Session-Id': SESSION_ID },
+  });
+}
+
 async function parseError(res, fallback) {
   try {
     const data = await res.json();
@@ -11,7 +43,7 @@ async function parseError(res, fallback) {
 }
 
 export async function fetchDocuments() {
-  const res = await fetch(`${API_BASE_URL}/documents`);
+  const res = await apiFetch(`/documents`);
   if (!res.ok) throw new Error(await parseError(res, 'Failed to fetch documents'));
   return res.json();
 }
@@ -26,7 +58,7 @@ export async function uploadDocument(file) {
 
   let meta;
   try {
-    const res = await fetch(`${API_BASE_URL}/documents/upload`, {
+    const res = await apiFetch(`/documents/upload`, {
       method: 'POST',
       body: formData,
       signal: controller.signal,
@@ -52,7 +84,7 @@ export async function uploadDocument(file) {
   while (Date.now() < deadline) {
     await new Promise(r => setTimeout(r, 2000));  // wait 2s between polls
     try {
-      const statusRes = await fetch(`${API_BASE_URL}/documents/status/${meta.id}`);
+      const statusRes = await apiFetch(`/documents/status/${meta.id}`);
       if (statusRes.status === 422) {
         const err = await statusRes.json();
         throw new Error(err.detail || 'Indexing failed on the server.');
@@ -73,7 +105,7 @@ export async function uploadDocument(file) {
 }
 
 export async function loadSampleDataset() {
-  const res = await fetch(`${API_BASE_URL}/documents/load-sample`, {
+  const res = await apiFetch(`/documents/load-sample`, {
     method: 'POST',
   });
   if (!res.ok) throw new Error(await parseError(res, 'Failed to load sample dataset'));
@@ -81,13 +113,13 @@ export async function loadSampleDataset() {
 }
 
 export async function fetchLLMModels() {
-  const res = await fetch(`${API_BASE_URL}/llm/models`);
+  const res = await apiFetch(`/llm/models`);
   if (!res.ok) throw new Error(await parseError(res, 'Failed to fetch LLM models'));
   return res.json();
 }
 
 export async function deleteDocument(docId) {
-  const res = await fetch(`${API_BASE_URL}/documents/${docId}`, {
+  const res = await apiFetch(`/documents/${docId}`, {
     method: 'DELETE',
   });
   if (!res.ok) throw new Error(await parseError(res, 'Failed to delete document'));
@@ -95,13 +127,13 @@ export async function deleteDocument(docId) {
 }
 
 export async function fetchDocumentChunks(docId) {
-  const res = await fetch(`${API_BASE_URL}/documents/${docId}/chunks`);
+  const res = await apiFetch(`/documents/${docId}/chunks`);
   if (!res.ok) throw new Error(await parseError(res, 'Failed to fetch chunks'));
   return res.json();
 }
 
 export async function fetchDocumentHierarchy(docId) {
-  const res = await fetch(`${API_BASE_URL}/documents/${docId}/hierarchy`);
+  const res = await apiFetch(`/documents/${docId}/hierarchy`);
   if (!res.ok) throw new Error(await parseError(res, 'Failed to fetch document structure hierarchy'));
   return res.json();
 }
@@ -116,13 +148,13 @@ export async function sendChatMessage(
     query,
     retrieval_mode: retrievalMode,
     document_ids: documentIds,
-    top_k: 5,
+    top_k: options.topK || 5,
     llm_provider: options.llmProvider || null,
     llm_model: options.llmModel || null,
     chat_history: options.chatHistory || null,
   };
 
-  const res = await fetch(`${API_BASE_URL}/chat`, {
+  const res = await apiFetch(`/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload)
@@ -142,7 +174,7 @@ export async function compareRetrievalStrategies(query, documentIds = null, opti
     llm_model: options.llmModel || null,
   };
 
-  const res = await fetch(`${API_BASE_URL}/retrieval/compare`, {
+  const res = await apiFetch(`/retrieval/compare`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload)
@@ -151,16 +183,21 @@ export async function compareRetrievalStrategies(query, documentIds = null, opti
   return res.json();
 }
 
-export async function checkBackendHealth() {
+export async function fetchBackendHealth() {
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 8000);
-    const res = await fetch(`${API_BASE_URL}/health`, { signal: controller.signal });
+    const res = await apiFetch(`/health`, { signal: controller.signal });
     clearTimeout(timer);
-    if (!res.ok) return false;
+    if (!res.ok) return null;
     const data = await res.json();
-    return data.status === 'healthy';
+    return data.status === 'healthy' ? data : null;
   } catch (e) {
-    return false;
+    return null;
   }
+}
+
+export async function checkBackendHealth() {
+  const data = await fetchBackendHealth();
+  return Boolean(data);
 }

@@ -73,7 +73,8 @@ export default function DocumentsPage() {
   };
 
   return (
-    <div className="flex-1 p-6 bg-[#212121] overflow-y-auto max-w-4xl mx-auto space-y-6 text-[#ECECEC]">
+    <div className="flex-1 p-6 bg-[#0D0D0D] overflow-y-auto w-full text-[#ECECEC]">
+      <div className="max-w-4xl mx-auto space-y-6">
       <div>
         <h1 className="text-lg font-medium text-[#ECECEC]">Datasets & Documents</h1>
         <p className="text-xs text-[#8E8E8E] mt-0.5">
@@ -82,7 +83,7 @@ export default function DocumentsPage() {
       </div>
 
       {/* Upload Box */}
-      <div className="p-6 border border-dashed border-[#424242] rounded-xl bg-[#171717] text-center">
+      <div className="p-6 border border-dashed border-[#303030] rounded-2xl bg-[#171717] text-center">
         <h3 className="font-medium text-[#ECECEC] text-xs mb-1">Upload Dataset or Document</h3>
         <p className="text-[11px] text-[#8E8E8E] mb-4 max-w-md mx-auto">
           Supports <strong>.csv</strong>, <strong>.json</strong> (missing & duplicate rows cleaned automatically with Pandas), and <strong>.pdf</strong> files.
@@ -165,13 +166,15 @@ export default function DocumentsPage() {
                     <span>{isDataset ? 'View Rows' : 'View Chunks'}</span>
                   </button>
 
-                  <button
-                    onClick={() => handleDelete(doc.id)}
-                    className="px-2.5 py-1.5 bg-[#212121] border border-[#424242] hover:border-[#ef4444] text-[#ef4444] text-xs font-normal rounded-md flex items-center gap-1 transition-colors"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>Delete</span>
-                  </button>
+                  {!doc.sample_document && (
+                    <button
+                      onClick={() => handleDelete(doc.id)}
+                      className="px-2.5 py-1.5 bg-[#212121] border border-[#424242] hover:border-[#ef4444] text-[#ef4444] text-xs font-normal rounded-md flex items-center gap-1 transition-colors"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Delete</span>
+                    </button>
+                  )}
                 </div>
               </div>
             );
@@ -227,6 +230,7 @@ export default function DocumentsPage() {
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 }

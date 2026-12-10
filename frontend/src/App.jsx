@@ -12,21 +12,21 @@ function MainLayout() {
   const { activeTab } = useApp();
 
   return (
-    <div className="flex h-screen bg-[#212121] text-[#ECECEC] overflow-hidden font-sans">
-      {/* Left Sidebar */}
+    <div className="flex h-screen bg-[#0D0D0D] text-[#ECECEC] overflow-hidden font-sans">
+      {/* Left Collapsible Sidebar */}
       <Sidebar />
 
       {/* Main Content Workspace */}
-      <div className="flex-1 flex flex-col h-screen overflow-hidden min-w-0 bg-[#212121]">
+      <div className="flex-1 flex flex-col h-screen overflow-hidden min-w-0 bg-[#0D0D0D]">
         <Header />
 
-        <main className="flex-1 flex overflow-hidden min-h-0 bg-[#212121]">
+        <main className="flex-1 flex overflow-hidden min-h-0 bg-[#0D0D0D]">
           {activeTab === 'chat' && <ChatInterface />}
           {activeTab === 'documents' && <DocumentsPage />}
           {activeTab === 'evaluate' && <EvaluationPage />}
 
-          {/* Right RAG Pipeline Trace Panel */}
-          {activeTab === 'chat' && <RetrievalTrace />}
+          {/* Right Slide-Out RAG Pipeline Drawer */}
+          <RetrievalTrace />
         </main>
       </div>
 
