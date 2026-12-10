@@ -9,7 +9,7 @@ pandas>=2.0.0,<3.0              # 2.3.3
 chromadb>=0.4.15,<2.0           # 1.5.9
 rank-bm25>=0.2.2,<0.3           # 0.2.2
 sentence-transformers>=2.2.2,<6.0  # 5.1.2
-streamlit>=1.32.0,<2.0          # 1.50.0
+streamlit==1.50.0              # custom CSS targets this version's markup
 python-dotenv>=1.0.0
 httpx>=0.24.0,<1.0              # 0.28.1
 numpy>=1.24.0,<3.0              # 2.0.2
