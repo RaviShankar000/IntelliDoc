@@ -5,12 +5,14 @@
 [![React](https://img.shields.io/badge/React-19.2.8-61DAFB.svg)](https://reactjs.org/)
 [![ChromaDB](https://img.shields.io/badge/ChromaDB-1.5.9-orange.svg)](https://www.trychroma.com/)
 [![sentence-transformers](https://img.shields.io/badge/sentence--transformers-5.1.2-yellow.svg)](https://www.sbert.net/)
-[![Deploy: Railway](https://img.shields.io/badge/Backend-Railway-blueviolet.svg)](https://railway.app/)
+[![Deploy: Render](https://img.shields.io/badge/Backend-Render-46E3B7.svg)](https://render.com/)
+[![Streamlit](https://img.shields.io/badge/UI-Streamlit_Cloud-FF4B4B.svg)](https://intellidoc-nw7kkgebbtrgtz82kr6sbq.streamlit.app/)
 [![Deploy: Vercel](https://img.shields.io/badge/Frontend-Vercel-black.svg)](https://vercel.com/)
 
-> **Live Demo:** [https://intellidoc-rag.vercel.app](https://intellidoc-rag.vercel.app)  
-> **Backend API:** [https://intellidoc-backend-production.up.railway.app](https://intellidoc-backend-production.up.railway.app)  
-> **API Docs:** [https://intellidoc-backend-production.up.railway.app/docs](https://intellidoc-backend-production.up.railway.app/docs)
+> **Streamlit Dataset Chatbot:** [https://intellidoc-nw7kkgebbtrgtz82kr6sbq.streamlit.app](https://intellidoc-nw7kkgebbtrgtz82kr6sbq.streamlit.app/)  
+> **React App:** [https://intellidoc-rag.vercel.app](https://intellidoc-rag.vercel.app)  
+> **Backend API:** [https://intellidoc-api-pjgu.onrender.com](https://intellidoc-api-pjgu.onrender.com) · **API Docs:** [https://intellidoc-api-pjgu.onrender.com/docs](https://intellidoc-api-pjgu.onrender.com/docs)  
+> *Hosted on free tiers: if the app has been idle, the first request can take ~1 minute while the server wakes up.*
 
 ---
 
@@ -98,9 +100,9 @@ IntelliDoc addresses this with:
 
 | Service | Platform |
 |---|---|
-| Backend hosting | Railway (Nixpacks build, `uvicorn` start command) |
+| Backend hosting | Render free web service (Docker, ONNX Runtime models); Streamlit Community Cloud for the Streamlit UI |
 | Frontend hosting | Vercel |
-| Persistent vector storage | Railway Volume (ChromaDB on disk) |
+| Vector storage | ChromaDB on local disk (ephemeral on Render's free plan) |
 
 ### What is NOT used (clarification)
 
@@ -108,7 +110,7 @@ IntelliDoc addresses this with:
 |---|---|
 | LangGraph (package) | **Not installed.** The agentic workflow is a custom Python implementation using `TypedDict` state and class methods — it follows the LangGraph *pattern* but does not use the `langgraph` library. |
 | LangChain | **Not used at all.** Zero `from langchain` or `import langchain` imports anywhere in the codebase. |
-| Docker | **Not used.** Railway uses Nixpacks to build directly from `requirements.txt`. |
+| Docker | Root `Dockerfile` for the hosted API (slim, PyTorch-free image) |
 
 ---
 
@@ -659,7 +661,7 @@ When a user asks a question, IntelliDoc detects whether the query **explicitly r
 
 **File:** `app/services/cleanup_service.py`
 
-IntelliDoc tracks document usage and automatically removes inactive documents to manage server memory (Railway 512 MB container limit).
+IntelliDoc tracks document usage and automatically removes inactive documents to manage server memory (512 MB hosting limit).
 
 | Parameter | Value | Config Key |
 |---|---|---|
@@ -818,8 +820,8 @@ IntelliDoc/
 │
 ├── backend/
 │   ├── requirements.txt              # Python dependencies
-│   ├── Procfile                      # Railway start command
-│   ├── railway.toml                  # Railway build + deploy config
+│   ├── Procfile                      # Generic start command
+│   ├── requirements-server.txt       # Slim, PyTorch-free deps for the Docker image
 │   ├── .env.example                  # Environment variable template
 │   ├── benchmark_intellidoc.py       # Standalone latency + quality benchmark
 │   │
@@ -1053,29 +1055,29 @@ The golden test dataset (`ACME_TEST.pdf`) is generated programmatically inside `
 
 ## 20. Deployment
 
-### Backend — Railway
+### Backend — Render (Docker)
 
-The backend is deployed on Railway using **Nixpacks** (no Dockerfile required).
+The API runs on Render's free web service from the root [`Dockerfile`](Dockerfile), described by [`render.yaml`](render.yaml) (one-click: `https://render.com/deploy?repo=https://github.com/RaviShankar000/IntelliDoc`; Render asks for `GROQ_API_KEY`). The image is built from the repository root so the bundled dataset in `data/datasets/` ships with it.
 
-**Start command** (`railway.toml`):
-```
-uvicorn app.main:app --host 0.0.0.0 --port $PORT --timeout-keep-alive 120
-```
+**512 MB RAM.** With PyTorch the API peaked at ~505 MB and was killed on its first chat. The image therefore installs [`backend/requirements-server.txt`](backend/requirements-server.txt) (no PyTorch / sentence-transformers) and runs both models on **ONNX Runtime** ([`app/retrieval/onnx_models.py`](backend/app/retrieval/onnx_models.py)):
 
-**Health check:**
-```
-GET /api/health    (timeout: 120s)
-```
+| Setting | Value | Why |
+|---|---|---|
+| `MODEL_BACKEND` | `onnx` | Same published weights (`onnx/` export in each model repo); full-precision ONNX matches sentence-transformers to < 1e-5 (`tests/test_onnx_models.py`) |
+| `ONNX_MODEL_FILE` | `onnx/model_quint8_avx2.onnx` | Official 8-bit export: ~85 MB less RAM. On the 12-question benchmark every question keeps its grounding status and expected source row; two questions drop one marginal extra supporting row |
+| `ONNX_THREADS` / `MALLOC_ARENA_MAX` | `1` / `2` | Fewer per-thread buffers and glibc arenas |
 
-**Restart policy:** On failure, max 10 retries.
+Measured without PyTorch: ~310 MB after indexing the sample dataset plus a PDF and answering 14 questions. Both models are downloaded at build time. Inference batches are small (8 texts / 4 pairs) because attention buffers grow with batch × tokens².
 
-**Persistent volume:** ChromaDB and uploaded PDFs are stored on a Railway mounted volume. On each server startup, `rehydrate_documents_from_disk()` restores previously uploaded documents.
+Local development and the Streamlit app keep the PyTorch path (`requirements.txt`, `MODEL_BACKEND=auto`).
 
-**RAM constraint:** Railway containers are limited to 512 MB. The implementation is tuned for this:
-- `torch.set_num_threads(2)` — prevents CPU over-subscription
-- Embedding `embed_batch=16` — ~10 MB peak tensor RAM per call
-- ChromaDB `upsert_batch=50` — small write transactions
-- `gc.collect()` called after each batch
+**Health check:** `GET /api/health`. **Storage:** the free plan has no persistent disk, so uploads last until the instance restarts (and `DOCUMENT_TTL_SECONDS`, 1 hour on Render).
+
+The repo also keeps a root `railway.toml` (Nixpacks) for Railway, which needs a paid plan.
+
+### Streamlit — Streamlit Community Cloud
+
+`backend/streamlit_app.py` deployed from this repo (Python 3.11). Root-level `.streamlit/config.toml` pins the dark theme. API keys go in the app's **Secrets** (`GROQ_API_KEY = "..."`); the app copies them into the environment at startup.
 
 ### Frontend — Vercel
 
@@ -1141,7 +1143,7 @@ The React frontend is deployed on Vercel. The backend URL is configured via an e
 | **Legacy uploads** | Files in `data/uploads/` without an ownership record (`.{doc_id}.meta`, written since session support) are restored as hidden and expire through the normal TTL |
 | **No NDCG / MAP** | Retrieval is evaluated with hit rate and MRR (12 labelled dataset questions, `app/evaluation/benchmark.py`) and Recall@K on a synthetic 4-page PDF — graded relevance metrics are not computed |
 | **Concurrent uploads** | A module-level lock serializes embedding writes to prevent RAM spikes, which may cause queuing under concurrent uploads |
-| **Railway 512 MB RAM** | Total process RSS with both models loaded is ~264 MB. Large documents or many concurrent users may approach the limit. |
+| **512 MB RAM (free hosting)** | The hosted API uses ONNX Runtime and 8-bit models (~310 MB measured). Very large documents or many concurrent users may approach the limit. |
 | **Embedding model version not pinned** | `all-MiniLM-L6-v2` and `cross-encoder/ms-marco-MiniLM-L-6-v2` are loaded from HuggingFace Hub at runtime without version pinning |
 
 ---
@@ -1153,4 +1155,4 @@ Built as an enterprise-grade AI/ML portfolio project demonstrating:
 - Custom hybrid retrieval (dense + sparse + fusion)
 - Custom neural relevance gate with calibrated CE thresholds
 - Custom 7-node agentic orchestration workflow
-- Full-stack deployment on Railway + Vercel
+- Full-stack deployment on Render (Docker) + Vercel, Streamlit UI on Streamlit Community Cloud

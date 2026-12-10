@@ -20,10 +20,21 @@ class LocalEmbedder:
     def __init__(self, model_name: str = "all-MiniLM-L6-v2"):
         self.model_name = model_name
         self._st_model = None
+        self._onnx_model = None
+        from app.retrieval.onnx_models import use_onnx_backend
+        if use_onnx_backend():
+            try:
+                from app.retrieval.onnx_models import OnnxSentenceEmbedder
+                self._onnx_model = OnnxSentenceEmbedder(model_name)
+                self._onnx_model.encode(["warmup text"])
+                print(f"[VectorStore] Embeddings: {model_name} via ONNX Runtime (no PyTorch).")
+                return
+            except Exception as e:
+                print(f"[VectorStore] ONNX embedder init warning: {e}. Trying sentence-transformers.")
         try:
             import torch
             from sentence_transformers import SentenceTransformer
-            # Pin to CPU — Railway containers have no GPU, so skip CUDA detection overhead
+            # Pin to CPU — hosted containers have no GPU, so skip CUDA detection overhead
             torch.set_num_threads(2)
             self._st_model = SentenceTransformer(model_name, device="cpu")
             # Warm up model so first user upload avoids cold-start latency
@@ -35,6 +46,8 @@ class LocalEmbedder:
     def embed_texts(self, texts: List[str], batch_size: int = 32) -> List[List[float]]:
         if not texts:
             return []
+        if self._onnx_model:
+            return self._onnx_model.encode(texts, batch_size=batch_size).tolist()
         if self._st_model:
             import torch
             with torch.no_grad():

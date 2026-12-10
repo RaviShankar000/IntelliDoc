@@ -1,0 +1,18 @@
+# Slim dependencies for the hosted FastAPI backend (Dockerfile). No PyTorch /
+# sentence-transformers / Streamlit: the models run on ONNX Runtime
+# (app/retrieval/onnx_models.py), which fits a 512 MB instance.
+# For local development and Streamlit use requirements.txt.
+fastapi>=0.100.0,<1.0
+uvicorn[standard]>=0.22.0,<1.0
+pydantic>=2.0.0,<3.0
+python-multipart>=0.0.6
+pymupdf>=1.22.0,<2.0
+pandas>=2.0.0,<3.0
+chromadb>=0.4.15,<2.0
+rank-bm25>=0.2.2,<0.3
+python-dotenv>=1.0.0
+httpx>=0.24.0,<1.0
+numpy>=1.24.0,<3.0
+onnxruntime>=1.17
+tokenizers>=0.15
+huggingface_hub>=0.20

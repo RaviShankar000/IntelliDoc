@@ -8,6 +8,15 @@ class Reranker:
     def __init__(self, model_name: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"):
         self.model_name = model_name
         self._cross_encoder = None
+        from app.retrieval.onnx_models import use_onnx_backend
+        if use_onnx_backend():
+            try:
+                from app.retrieval.onnx_models import OnnxCrossEncoder
+                self._cross_encoder = OnnxCrossEncoder(model_name)
+                print(f"[Reranker] {model_name} via ONNX Runtime (no PyTorch).")
+                return
+            except Exception as e:
+                print(f"[Reranker] ONNX cross-encoder init notice ({e}). Trying sentence-transformers.")
         try:
             from sentence_transformers import CrossEncoder
             self._cross_encoder = CrossEncoder(model_name)
