@@ -1,13 +1,62 @@
 import re
-from typing import List, Optional
+from typing import List, Optional, Tuple
+
 
 class QueryTransformer:
-    def transform_query(self, original_query: str, history_context: Optional[List[str]] = None) -> str:
+    @staticmethod
+    def strip_document_references(
+        query: str,
+        document_names: Optional[List[str]] = None,
+    ) -> Tuple[str, bool]:
         """
-        Analyzes the user's input query and transforms short or ambiguous follow-up
-        questions into self-contained search queries.
+        Detects explicit document/dataset filename references in `query`
+        (e.g. 'projects mentioned in the k ravi shankar patro pdf') and strips
+        the filename phrase so retrieval matches the actual topic rather than
+        header/contact text containing the filename words.
         """
-        query_strip = original_query.strip()
+        if not query or not document_names:
+            return query, False
+
+        cleaned = query.strip()
+        matched = False
+
+        sorted_names = sorted(set(document_names), key=len, reverse=True)
+        for raw_name in sorted_names:
+            stem = re.sub(r"\.(pdf|csv|json)$", "", raw_name, flags=re.IGNORECASE)
+            stem = re.sub(r"\s*\(\d+\)\s*", " ", stem)
+            tokens = [t for t in re.split(r"[\s_\-]+", stem.strip()) if t]
+            if not tokens:
+                continue
+
+            escaped_tokens = [re.escape(t) for t in tokens]
+            name_pat = r"[\s_\-]+".join(escaped_tokens)
+            full_pat = (
+                r"\b(?:according\s+to|based\s+on|in|from|of|inside|within|on)?\s*"
+                r"(?:the\s+)?"
+                + name_pat
+                + r"(?:\s*\.?\s*(?:pdf|csv|json))?\b"
+            )
+
+            if re.search(full_pat, cleaned, flags=re.IGNORECASE):
+                matched = True
+                candidate = re.sub(full_pat, " ", cleaned, flags=re.IGNORECASE)
+                candidate = re.sub(r"\s+", " ", candidate).strip(" ,.?!;:-")
+                if candidate and len(candidate) >= 3:
+                    cleaned = candidate
+
+        return cleaned, matched
+
+    def transform_query(
+        self,
+        original_query: str,
+        history_context: Optional[List[str]] = None,
+        document_names: Optional[List[str]] = None,
+    ) -> str:
+        """
+        Analyzes the user's input query, strips explicit document filename noise,
+        and transforms short or ambiguous follow-up questions into self-contained search queries.
+        """
+        query_strip, _ = self.strip_document_references(original_query, document_names)
         
         # Don't alter long specific queries
         if len(query_strip.split()) > 7:

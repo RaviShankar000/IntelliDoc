@@ -39,17 +39,11 @@ CE_CONTROL_GAP = 4.7         # Weather gap=4.31 < 4.7 -> rejected; CV gap=4.99 >
 FALLBACK_MIN_SCORE = 0.3
 
 INSUFFICIENT_ANSWER = (
-    "I couldn't find enough information about this question in the uploaded documents."
+    "I could not find this information in the provided dataset."
 )
 
 
 def insufficient_answer(query: str) -> str:
-    topic = " ".join((query or "").strip().rstrip("?").split())
-    if topic:
-        return (
-            f"I couldn't find enough information about {topic} "
-            "in the uploaded documents."
-        )
     return INSUFFICIENT_ANSWER
 
 
@@ -117,9 +111,11 @@ def _chunk_is_relevant(
         if ce >= CE_ABSOLUTE_ACCEPT:
             return True, f"ce={ce:.4f} >= {CE_ABSOLUTE_ACCEPT}"
 
-        # Rule 2: User explicitly chose this document
+        # Rule 2: User explicitly chose this document — still reject totally unrelated passages (ce < -8.5)
         if user_scoped:
-            return True, "user_scoped (explicit document scope)"
+            if ce >= -8.5:
+                return True, f"user_scoped ce={ce:.4f} >= -8.5"
+            return False, f"user_scoped rejected: ce={ce:.4f} < -8.5 (unrelated to query)"
 
         # Rule 3: Single technical entity query (e.g. LangGraph, FastAPI, MongoDB) with keyword match
         q_tokens = re.findall(r'[a-zA-Z0-9\-_]+', query.lower())

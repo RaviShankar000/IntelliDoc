@@ -18,15 +18,33 @@ def compare_retrieval_strategies(request: ChatRequest):
     query = request.query
 
     # 1. Run Basic RAG
-    req_basic = ChatRequest(query=query, retrieval_mode=RetrievalMode.BASIC_RAG, document_ids=request.document_ids)
+    req_basic = ChatRequest(
+        query=query,
+        retrieval_mode=RetrievalMode.BASIC_RAG,
+        document_ids=request.document_ids,
+        llm_provider=request.llm_provider,
+        llm_model=request.llm_model,
+    )
     res_basic = rag_pipeline.run_basic_rag(req_basic)
 
     # 2. Run Advanced RAG
-    req_adv = ChatRequest(query=query, retrieval_mode=RetrievalMode.ADVANCED_RAG, document_ids=request.document_ids)
+    req_adv = ChatRequest(
+        query=query,
+        retrieval_mode=RetrievalMode.ADVANCED_RAG,
+        document_ids=request.document_ids,
+        llm_provider=request.llm_provider,
+        llm_model=request.llm_model,
+    )
     res_adv = rag_pipeline.run_advanced_rag(req_adv)
 
     # 3. Run Agentic RAG
-    req_agent = ChatRequest(query=query, retrieval_mode=RetrievalMode.AGENTIC_RAG, document_ids=request.document_ids)
+    req_agent = ChatRequest(
+        query=query,
+        retrieval_mode=RetrievalMode.AGENTIC_RAG,
+        document_ids=request.document_ids,
+        llm_provider=request.llm_provider,
+        llm_model=request.llm_model,
+    )
     res_agent = agentic_graph.run(req_agent)
 
     results = [

@@ -40,6 +40,8 @@ class AnswerVerifier:
                     }
 
         INSUFFICIENT_PHRASES = [
+            "could not find this information in the provided dataset",
+            "could not find this information",
             "do not provide enough information",
             "do not contain enough",
             "insufficient evidence",
@@ -50,6 +52,7 @@ class AnswerVerifier:
             "documents do not contain",
             "cannot answer this question",
             "not available in the uploaded",
+            "not available in the provided",
             "no relevant information",
         ]
         if any(phrase in answer.lower() for phrase in INSUFFICIENT_PHRASES):
@@ -68,12 +71,19 @@ class AnswerVerifier:
                 "reason": "No document chunks were available to ground the generated response."
             }
 
-        # Combine text from all retrieved chunks
-        corpus_text = " ".join([c.compressed_text or c.text for c in retrieved_chunks]).lower()
+        # Combine text from all retrieved chunks (plus query terms echoed by the LLM)
+        corpus_text = " ".join([c.text or c.compressed_text for c in retrieved_chunks]).lower()
+        corpus_with_query = f"{corpus_text} {(query or '').lower()}"
+        corpus_with_query = re.sub(r'(\d+)\s+%', r'\1%', corpus_with_query)
+
+        # Strip bracketed citation tags e.g. [1], 【1】 and Page/Row labels before checking numeric facts
+        answer_without_citations = re.sub(r'[【\[]\d+[】\]]', '', answer)
+        answer_without_citations = re.sub(r'\b(?:Page|Row)\s+\d+\b', '', answer_without_citations, flags=re.IGNORECASE)
+        answer_without_citations = re.sub(r'(\d+)\s+%', r'\1%', answer_without_citations)
 
         # Extract numeric facts and key entities from answer
-        numbers_in_answer = set(re.findall(r'\b\d+(?:\.\d+)?%?\b', answer))
-        numbers_in_corpus = set(re.findall(r'\b\d+(?:\.\d+)?%?\b', corpus_text))
+        numbers_in_answer = set(re.findall(r'\b\d+(?:\.\d+)?%?\b', answer_without_citations))
+        numbers_in_corpus = set(re.findall(r'\b\d+(?:\.\d+)?%?\b', corpus_with_query))
 
         unsupported_numbers = [n for n in numbers_in_answer if n not in numbers_in_corpus]
 

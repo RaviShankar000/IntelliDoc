@@ -23,8 +23,10 @@ import re
 
 def normalize_name(name: str) -> str:
     name_clean = name.lower()
-    if name_clean.endswith(".pdf"):
-        name_clean = name_clean[:-4]
+    for ext in (".pdf", ".csv", ".json"):
+        if name_clean.endswith(ext):
+            name_clean = name_clean[:-len(ext)]
+            break
     name_clean = re.sub(r'\s*\(\d+\)\s*', '', name_clean)
     name_clean = name_clean.replace("_", " ").replace("-", " ")
     return " ".join(name_clean.split())
@@ -44,8 +46,8 @@ def resolve_document_filter(query: str, registry: dict) -> List[str]:
       - 'AI Native development' → does NOT scope to AI_NATIVE_MENTOR.pdf
       - 'attendance policy' → does NOT scope to 2024-25.pdf
     """
-    # Normalize: lowercase, remove .pdf, normalize separators
-    q_clean = query.lower().replace(".pdf", "")
+    # Normalize: lowercase, remove file extension, normalize separators
+    q_clean = query.lower().replace(".pdf", "").replace(".csv", "").replace(".json", "")
     q_clean = q_clean.replace("_", " ").replace("-", " ")
     q_clean = re.sub(r'[^\w\s]', ' ', q_clean)
     q_clean = ' '.join(q_clean.split())  # collapse whitespace
@@ -112,8 +114,12 @@ def handle_chat_request(request: ChatRequest):
         if resolved_doc_ids:
             request.document_ids = resolved_doc_ids
             request.user_scoped = True  # User explicitly named a document — relax relevance gate
-            # Log resolution steps clearly
             doc_names = [DOCUMENT_REGISTRY[d].original_name for d in resolved_doc_ids]
+            from app.rag.query_transformer import QueryTransformer
+            cleaned_q, _ = QueryTransformer.strip_document_references(request.query, doc_names)
+            if cleaned_q:
+                request.query = cleaned_q
+            # Log resolution steps clearly
             print(f"[DOCUMENT RESOLUTION]\nDetected document reference in query: {doc_names}")
             print(f"[DOCUMENT MATCH]\n{doc_names}")
             print(f"[DOCUMENT ID]\n{resolved_doc_ids}")

@@ -111,12 +111,15 @@ class RAGPipeline:
         # Step 2: Answer Generation (relevant evidence only)
         answer_text, citations = self.llm_client.generate_answer(
             query=request.query,
-            context_chunks=relevant_chunks
+            context_chunks=relevant_chunks,
+            llm_provider=request.llm_provider,
+            llm_model=request.llm_model,
+            chat_history=request.chat_history,
         )
         trace_steps.append(RetrievalTraceStep(
             step_number=2,
             title="LLM Answer Generation",
-            description=f"Generated response using model {self.llm_client.model}.",
+            description=f"Generated response using {self.llm_client.last_used_provider} ({self.llm_client.last_used_model}).",
             detail={"citations_count": len(citations)}
         ))
 
@@ -125,7 +128,8 @@ class RAGPipeline:
         tech_details = TechnicalDetails(
             user_query=request.query,
             vector_candidates_count=len(vector_chunks),
-            llm_model=self.llm_client.model,
+            llm_model=self.llm_client.last_used_model,
+            llm_provider=self.llm_client.last_used_provider,
             verification_status="Supported",
             trace_steps=trace_steps,
             execution_time_ms=elapsed_ms
@@ -149,8 +153,16 @@ class RAGPipeline:
         start_time = time.time()
         trace_steps: List[RetrievalTraceStep] = []
 
-        # Step 1: Query Transformation
-        transformed_query = self.query_transformer.transform_query(request.query)
+        # Step 1: Query Transformation (with optional conversation history context)
+        history_texts = [
+            m.get("content", "")
+            for m in (request.chat_history or [])
+            if m.get("role") == "user" and m.get("content")
+        ]
+        transformed_query = self.query_transformer.transform_query(
+            request.query,
+            history_context=history_texts or None,
+        )
         trace_steps.append(RetrievalTraceStep(
             step_number=1,
             title="Query Transformation",
@@ -264,7 +276,10 @@ class RAGPipeline:
             # Step 7: Answer Generation — relevant context only
             answer_text, citations = self.llm_client.generate_answer(
                 query=transformed_query,
-                context_chunks=compressed_chunks
+                context_chunks=compressed_chunks,
+                llm_provider=request.llm_provider,
+                llm_model=request.llm_model,
+                chat_history=request.chat_history,
             )
         trace_steps.append(RetrievalTraceStep(
             step_number=7,
@@ -293,7 +308,7 @@ class RAGPipeline:
                     "status": "Insufficient Evidence",
                     "grounded": False,
                 }
-            if "couldn't find" not in answer_text.lower() and "do not contain" not in answer_text.lower():
+            if "could not find" not in answer_text.lower() and "couldn't find" not in answer_text.lower() and "do not contain" not in answer_text.lower():
                 answer_text = insufficient_answer(request.query)
 
         trace_steps.append(RetrievalTraceStep(
@@ -313,7 +328,8 @@ class RAGPipeline:
             fused_candidates_count=len(fused_chunks),
             reranked_top_count=len(reranked_chunks),
             compressed_chunks_count=len(compressed_chunks),
-            llm_model=self.llm_client.model,
+            llm_model=self.llm_client.last_used_model,
+            llm_provider=self.llm_client.last_used_provider,
             verification_status=ver_result["status"],
             trace_steps=trace_steps,
             execution_time_ms=elapsed_ms

@@ -13,6 +13,7 @@ from app.models.schemas import (
 from app.retrieval import VectorStore, BM25SearchEngine, reciprocal_rank_fusion, ContextCompressor
 from app.reranking import Reranker
 from app.rag.answer_verifier import AnswerVerifier
+from app.rag.relevance_gate import select_relevant_evidence
 from app.llm import OpenRouterLLMClient
 
 # Define LangGraph Agent State
@@ -31,6 +32,10 @@ class AgentState(TypedDict):
     is_complex: bool
     trace_steps: List[RetrievalTraceStep]
     document_ids: Optional[List[str]]
+    user_scoped: bool
+    llm_provider: Optional[str]
+    llm_model: Optional[str]
+    chat_history: Optional[List[Dict[str, str]]]
 
 class AgenticRAGGraph:
     def __init__(
@@ -66,7 +71,11 @@ class AgenticRAGGraph:
             "max_iterations": 3,
             "is_complex": False,
             "trace_steps": [],
-            "document_ids": request.document_ids
+            "document_ids": request.document_ids,
+            "user_scoped": request.user_scoped,
+            "llm_provider": request.llm_provider,
+            "llm_model": request.llm_model,
+            "chat_history": request.chat_history,
         }
 
         # Step 1: Analyze Query Node
@@ -114,7 +123,8 @@ class AgenticRAGGraph:
             fused_candidates_count=len(state["retrieved_chunks"]),
             reranked_top_count=len(state["reranked_chunks"]),
             compressed_chunks_count=len(state["compressed_context"]),
-            llm_model=self.llm_client.model,
+            llm_model=self.llm_client.last_used_model,
+            llm_provider=self.llm_client.last_used_provider,
             verification_status=state["verification_status"],
             trace_steps=state["trace_steps"],
             execution_time_ms=elapsed_ms
@@ -194,19 +204,13 @@ class AgenticRAGGraph:
             top_k=6
         )
 
-        # Relevance Threshold check
-        is_relevant = True
-        if not state.get("document_ids"):  # Only apply when searching all documents
-            if reranked:
-                top_chunk = reranked[0]
-                if self.reranker._cross_encoder is not None:
-                    if top_chunk.rerank_score is not None and top_chunk.rerank_score < -4.5:
-                        is_relevant = False
-                else:
-                    if top_chunk.rerank_score is not None and top_chunk.rerank_score < 0.2:
-                        is_relevant = False
-        if not is_relevant:
-            reranked = []
+        # Calibrated Relevance Gate (consistent with Basic & Advanced RAG)
+        reranked = select_relevant_evidence(
+            state["user_query"],
+            reranked,
+            self.reranker,
+            user_scoped=state.get("user_scoped", False),
+        )
 
         state["reranked_chunks"] = reranked
 
@@ -253,9 +257,13 @@ class AgenticRAGGraph:
             context_chunks=state["compressed_context"],
             system_instruction=(
                 "You are an Agentic Document Research Assistant.\n"
-                "Answer the multi-part user question thoroughly by integrating evidence across all supplied sources.\n"
+                "Answer using only the retrieved context. If the context does not contain the answer, "
+                'say: "I could not find this information in the provided dataset." Do not invent facts.\n'
                 "Use bracketed citations e.g. [1], [2] for every claim."
-            )
+            ),
+            llm_provider=state.get("llm_provider"),
+            llm_model=state.get("llm_model"),
+            chat_history=state.get("chat_history"),
         )
         state["answer"] = ans
         state["citations"] = citations
@@ -281,7 +289,7 @@ class AgenticRAGGraph:
 
         # Safeguard: if answer indicates insufficient evidence, clear citations list
         ans_lower = state["answer"].lower()
-        if "couldn't find enough information" in ans_lower or "do not provide enough information" in ans_lower or "do not contain enough relevant information" in ans_lower or "insufficient evidence" in ans_lower:
+        if "could not find" in ans_lower or "couldn't find enough information" in ans_lower or "do not provide enough information" in ans_lower or "do not contain enough relevant information" in ans_lower or "insufficient evidence" in ans_lower:
             state["citations"] = []
 
         state["verification_status"] = ver["status"]
