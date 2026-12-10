@@ -22,9 +22,26 @@ class Settings(BaseModel):
     PROJECT_NAME: str = "IntelliDoc — Agentic AI Document Research Assistant"
     VERSION: str = "1.0.0"
     
+    # LLM Provider & Models
+    LLM_PROVIDER: str = Field(default_factory=lambda: os.getenv("LLM_PROVIDER", "auto"))
+
+    # Groq API (Open-weight models: GPT-OSS, Qwen, Llama)
+    GROQ_API_KEY: str = Field(default_factory=lambda: os.getenv("GROQ_API_KEY", ""))
+    GROQ_MODEL: str = Field(default_factory=lambda: os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"))
+    GROQ_BASE_URL: str = Field(default_factory=lambda: os.getenv("GROQ_BASE_URL", "https://api.groq.com/openai/v1"))
+
+    # Ollama Local Open-Weight Models
+    OLLAMA_BASE_URL: str = Field(default_factory=lambda: os.getenv("OLLAMA_BASE_URL", "http://localhost:11434"))
+    OLLAMA_MODEL: str = Field(default_factory=lambda: os.getenv("OLLAMA_MODEL", "llama3.2"))
+
+    # Hugging Face Inference API
+    HF_API_KEY: str = Field(default_factory=lambda: os.getenv("HF_API_KEY", ""))
+    HF_MODEL: str = Field(default_factory=lambda: os.getenv("HF_MODEL", "meta-llama/Llama-3.1-8B-Instruct"))
+    HF_BASE_URL: str = Field(default_factory=lambda: os.getenv("HF_BASE_URL", "https://router.huggingface.co/v1"))
+
     # OpenRouter API
     OPENROUTER_API_KEY: str = Field(default_factory=lambda: os.getenv("OPENROUTER_API_KEY", ""))
-    OPENROUTER_MODEL: str = Field(default_factory=lambda: os.getenv("OPENROUTER_MODEL", "anthropic/claude-3.5-sonnet"))
+    OPENROUTER_MODEL: str = Field(default_factory=lambda: os.getenv("OPENROUTER_MODEL", "meta-llama/llama-3.3-70b-instruct"))
     OPENROUTER_BASE_URL: str = Field(default_factory=lambda: os.getenv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"))
     
     # Embedding Configuration
