@@ -236,6 +236,9 @@ parsed = parse_pdf(Path("document.pdf"), max_pages=50)
 - Method: `page.get_text("text")` — plain text extraction, page by page
 - Page limit: **50 pages maximum** per document (hard limit, raises `ValueError` if exceeded)
 - Returns: `ParsedDocument` with a list of `ParsedPage(page_number, text, headings)`
+- Rejected with a clear message: empty files, corrupt or password-protected PDFs, and PDFs with no text layer (scanned images; OCR is not supported)
+
+**CSV / JSON datasets** (`app/ingestion/dataset_parser.py`): UTF-8, UTF-8 with BOM and Windows-1252 (Excel) encodings; the CSV delimiter (comma, semicolon, tab, pipe) is detected automatically. JSON must be a list of objects or a wrapper such as `{"data": [...]}`. Empty, malformed or unsupported files are rejected with a readable error shown in the UI.
 
 **Heading detection** (`extract_headings_from_text()`):
 - Standard section headings: 40 recognized headings (experience, education, skills, projects, certifications, etc.) matched case-insensitively
@@ -404,7 +407,7 @@ Each candidate chunk must satisfy at least one of four acceptance rules:
 | Rule | Condition | Purpose |
 |---|---|---|
 | 1 | `CE_score ≥ 0.0` | CE clearly positive — strongly relevant |
-| 2 | `user_scoped = True` | User explicitly named this document — relax gate |
+| 2 | `user_scoped = True` and (`CE ≥ -8.5` or the chunk contains the query's key terms) | User selected/named this document — relax gate, but still reject passages unrelated to the question |
 | 3 | Single entity keyword match + `CE ≥ -8.0` or `gap ≥ 3.0` | Technical entity queries (LangGraph, FastAPI, etc.) |
 | 4 | `CE_control_gap ≥ 4.7` AND `cosine_sim ≥ 0.38` | Beats control by significant margin with strong embedding |
 
@@ -705,6 +708,8 @@ IntelliDoc tracks document usage and automatically removes inactive documents to
 
 **Retrieval modes:** `"basic_rag"`, `"advanced_rag"`, `"agentic_rag"`, `"structure_aware"`, `"rlm_mode"`
 
+**Validation:** `query` is trimmed and must be 1–2000 characters; `top_k` must be 1–20 (otherwise `422`). Pure greetings, thanks and goodbyes ("hi", "thank you") get a short conversational reply with `grounding_status: "Conversational"` and skip retrieval.
+
 ### Retrieval
 
 | Method | Endpoint | Description |
@@ -910,8 +915,8 @@ IntelliDoc/
 ### 1. Clone Repository
 
 ```bash
-git clone https://github.com/your-username/intellidoc.git
-cd intellidoc
+git clone https://github.com/RaviShankar000/IntelliDoc.git
+cd IntelliDoc
 ```
 
 ### 2. Backend Setup
@@ -1031,7 +1036,7 @@ Tests run against a temporary Chroma/upload directory (`tests/conftest.py`) and 
 | `test_ingestion.py` | ~2 | PDF parse, chunk count |
 | `test_retrieval.py` | ~2 | Basic retrieval smoke test |
 | `test_evaluation.py` | 3 | Benchmark labels match dataset rows, offline benchmark scoring, fact matching tolerant of LLM formatting |
-| `test_fixes.py` | 13 | Session isolation, filename sanitising, Structure-Aware CSV fallback and section navigation, RLM keyword exploration, vector pruning, restart rehydration (ownership, TTL, vector reuse), citation numbering, thread-local LLM state, BM25 concurrent re-indexing, agentic re-planning, LLM rate-limit retry |
+| `test_fixes.py` | 22 | Session isolation, filename sanitising, upload robustness (encodings, delimiters, corrupt/empty/scanned files, readable errors), query validation, greetings, follow-up-only query rewriting, scoped keyword evidence, Structure-Aware CSV fallback and section navigation, RLM keyword exploration, vector pruning, restart rehydration (ownership, TTL, vector reuse), citation numbering, thread-local LLM state, BM25 concurrent re-indexing, agentic re-planning, LLM rate-limit retry |
 
 ### Test Dataset
 
@@ -1129,12 +1134,12 @@ The React frontend is deployed on Vercel. The backend URL is configured via an e
 | Limitation | Detail |
 |---|---|
 | **50-page limit** | Documents exceeding 50 pages are rejected at upload time (`pdf_parser.py:L72-74`) |
-| **Image-only PDFs** | PyMuPDF `get_text("text")` extracts text only — scanned/image PDFs with no text layer produce empty chunks |
+| **Image-only PDFs** | PyMuPDF `get_text("text")` extracts text only — scanned/image PDFs with no text layer are rejected at upload (no OCR) |
 | **BM25 not persistent** | BM25 index is in-memory and is rebuilt from `CHUNK_REGISTRY` on each server startup. Documents not rehydrated from disk will not be in BM25. |
 | **LLM latency** | LLM round-trip not measured in the local benchmark — production latency depends on the provider (Groq / OpenRouter / HF) |
 | **Per-browser sessions, not accounts** | Each browser gets a random `X-Session-Id` (stored in `localStorage`) and only sees its own uploads plus the shared sample dataset. This is isolation, not authentication: anyone who obtains a session id can use it. Clients without the header share a `public` session |
 | **Legacy uploads** | Files in `data/uploads/` without an ownership record (`.{doc_id}.meta`, written since session support) are restored as hidden and expire through the normal TTL |
-| **No NDCG / MAP** | Retrieval evaluation only includes Recall@K and MRR on a synthetic 4-page dataset — graded relevance metrics not available |
+| **No NDCG / MAP** | Retrieval is evaluated with hit rate and MRR (12 labelled dataset questions, `app/evaluation/benchmark.py`) and Recall@K on a synthetic 4-page PDF — graded relevance metrics are not computed |
 | **Concurrent uploads** | A module-level lock serializes embedding writes to prevent RAM spikes, which may cause queuing under concurrent uploads |
 | **Railway 512 MB RAM** | Total process RSS with both models loaded is ~264 MB. Large documents or many concurrent users may approach the limit. |
 | **Embedding model version not pinned** | `all-MiniLM-L6-v2` and `cross-encoder/ms-marco-MiniLM-L-6-v2` are loaded from HuggingFace Hub at runtime without version pinning |

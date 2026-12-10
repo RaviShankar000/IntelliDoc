@@ -1,3 +1,4 @@
+import csv
 import json
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
@@ -6,18 +7,60 @@ import pandas as pd
 from app.models.schemas import DocumentChunk
 
 
+# Excel on Windows commonly exports CSV as cp1252; latin-1 accepts any byte sequence.
+_TEXT_ENCODINGS = ("utf-8-sig", "cp1252", "latin-1")
+
+
+def _read_text(file_path: Path) -> str:
+    data = file_path.read_bytes()
+    for encoding in _TEXT_ENCODINGS:
+        try:
+            return data.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    raise ValueError("Could not decode the file. Please save it as UTF-8.")
+
+
+def _read_csv(file_path: Path) -> pd.DataFrame:
+    import io
+
+    text = _read_text(file_path)
+    if not text.strip():
+        raise ValueError("Uploaded dataset is empty.")
+    try:
+        # sep=None sniffs the delimiter (comma, semicolon, tab, pipe).
+        return pd.read_csv(io.StringIO(text), dtype=str, keep_default_na=True, sep=None, engine="python")
+    except pd.errors.EmptyDataError:
+        raise ValueError("Uploaded dataset is empty.")
+    except (pd.errors.ParserError, csv.Error):
+        try:
+            return pd.read_csv(io.StringIO(text), dtype=str, keep_default_na=True)
+        except (pd.errors.ParserError, pd.errors.EmptyDataError) as e:
+            raise ValueError(f"Could not parse the CSV file: {e}")
+
+
 def _read_raw_dataframe(file_path: Path) -> pd.DataFrame:
     """Reads a CSV or JSON dataset into a raw pandas DataFrame."""
     suffix = file_path.suffix.lower()
     if suffix == ".csv":
-        return pd.read_csv(file_path, dtype=str, keep_default_na=True)
+        df = _read_csv(file_path)
+        df.columns = [str(c).strip() for c in df.columns]
+        return df
 
     if suffix == ".json":
-        with open(file_path, "r", encoding="utf-8") as f:
-            raw = json.load(f)
+        try:
+            raw = json.loads(_read_text(file_path))
+        except json.JSONDecodeError as e:
+            raise ValueError(f"Invalid JSON file: {e.msg} (line {e.lineno}, column {e.colno}).")
 
         if isinstance(raw, list):
-            return pd.DataFrame(raw)
+            if not raw:
+                raise ValueError("Uploaded dataset is empty.")
+            if not all(isinstance(item, dict) for item in raw):
+                raise ValueError("Unsupported JSON dataset structure. Expected a list of objects, e.g. [{\"question\": ..., \"answer\": ...}].")
+            df = pd.DataFrame(raw)
+            df.columns = [str(c) for c in df.columns]
+            return df
         if isinstance(raw, dict):
             # Common JSON wrapper keys: {"records": [...]}, {"data": [...]}, {"faqs": [...]}
             for key in ("records", "data", "items", "faqs", "rows", "documents"):
@@ -44,6 +87,7 @@ def load_dataset_dataframe(file_path: Path, max_rows: int = 5000) -> Tuple[pd.Da
         raise FileNotFoundError(f"Dataset file not found at path: {file_path}")
 
     df = _read_raw_dataframe(file_path)
+    df.columns = [str(c).strip() for c in df.columns]
     raw_rows = int(len(df))
     if raw_rows == 0:
         raise ValueError("Uploaded dataset is empty.")

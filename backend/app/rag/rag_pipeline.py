@@ -62,6 +62,7 @@ class RAGPipeline:
         Basic Naive RAG pipeline: Query -> Vector Search -> LLM -> Answer + Citations.
         """
         start_time = time.time()
+        self.llm_client.reset_usage()
         trace_steps: List[RetrievalTraceStep] = []
 
         # Step 1: Vector Search
@@ -155,6 +156,7 @@ class RAGPipeline:
         Query Transform -> Vector + BM25 Hybrid (RRF) -> Deduplicate -> Reranking -> Context Compression -> LLM -> Verification.
         """
         start_time = time.time()
+        self.llm_client.reset_usage()
         trace_steps: List[RetrievalTraceStep] = []
 
         # Step 1: Query Transformation (with optional conversation history context)

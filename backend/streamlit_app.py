@@ -16,6 +16,8 @@ from app.llm import AVAILABLE_LLM_OPTIONS
 from app.models.schemas import ChatRequest, ChunkingStrategy, RetrievalMode
 from app.retrieval import VectorStore, BM25SearchEngine
 from app.rag import RAGPipeline, QueryTransformer
+from app.rag.small_talk import small_talk_reply
+from app.models.schemas import MAX_QUERY_CHARS, TechnicalDetails, ChatResponse
 from app.agents import AgenticRAGGraph
 
 SAMPLE_DATASET = BASE_DIR.parent / "data" / "datasets" / "university_faq.csv"
@@ -571,6 +573,20 @@ def run_query(
     agentic_graph: AgenticRAGGraph,
     active_doc_name: Optional[str] = None,
 ):
+    reply = small_talk_reply(query)
+    if reply is not None:
+        return ChatResponse(
+            query=query,
+            answer=reply,
+            retrieval_mode=RetrievalMode(mode_value),
+            technical_details=TechnicalDetails(
+                user_query=query,
+                llm_model="(none: conversational reply)",
+                verification_status="Conversational",
+            ),
+            grounding_status="Conversational",
+        )
+
     doc_names = [active_doc_name] if active_doc_name else []
     cleaned_query, matched_doc = QueryTransformer.strip_document_references(query, doc_names)
 
@@ -638,7 +654,9 @@ def render_assistant_message(content: str, meta: Optional[Dict]):
     is_grounded = not any(
         w in status.lower() for w in ("insufficient", "unverified", "hallucinated", "contaminated")
     )
-    if is_grounded:
+    if status == "Conversational":
+        pass
+    elif is_grounded:
         st.markdown(f'<div class="id-ground-ok">Grounded Answer ({status})</div>', unsafe_allow_html=True)
     else:
         st.markdown('<div class="id-ground-warn">Insufficient Evidence</div>', unsafe_allow_html=True)
@@ -903,7 +921,7 @@ def main():
                             st.rerun()
 
                 with b_input:
-                    prompt = st.chat_input("Ask IntelliDoc")
+                    prompt = st.chat_input("Ask IntelliDoc", max_chars=MAX_QUERY_CHARS)
 
                 with b_mode:
                     chip_text = MODE_CHIP_LABELS.get(st.session_state.mode_val, "Hybrid RAG")
@@ -915,15 +933,24 @@ def main():
                         sel_opt = next((o for o in AVAILABLE_LLM_OPTIONS if o["label"] == st.session_state.llm_label), None)
                         sel_prov = sel_opt["provider"] if sel_opt else None
                         if sel_prov == "groq":
-                            gk = st.text_input("Groq API Key", value=settings.GROQ_API_KEY, type="password")
+                            gk = st.text_input(
+                                "Groq API Key", value="", type="password",
+                                placeholder="Using the server key from .env" if settings.GROQ_API_KEY else "Paste your key",
+                            )
                             if gk:
                                 settings.GROQ_API_KEY = gk
                         elif sel_prov == "huggingface":
-                            hk = st.text_input("HF Token", value=settings.HF_API_KEY, type="password")
+                            hk = st.text_input(
+                                "HF Token", value="", type="password",
+                                placeholder="Using the server key from .env" if settings.HF_API_KEY else "Paste your key",
+                            )
                             if hk:
                                 settings.HF_API_KEY = hk
                         elif sel_prov == "openrouter":
-                            ok = st.text_input("OpenRouter Key", value=settings.OPENROUTER_API_KEY, type="password")
+                            ok = st.text_input(
+                                "OpenRouter Key", value="", type="password",
+                                placeholder="Using the server key from .env" if settings.OPENROUTER_API_KEY else "Paste your key",
+                            )
                             if ok:
                                 settings.OPENROUTER_API_KEY = ok
 

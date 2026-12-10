@@ -67,7 +67,15 @@ def parse_pdf(file_path: Path, max_pages: int = 50) -> ParsedDocument:
     if not file_path.exists():
         raise FileNotFoundError(f"PDF file not found at path: {file_path}")
         
-    doc = fitz.open(str(file_path))
+    if file_path.stat().st_size == 0:
+        raise ValueError("The PDF file is empty.")
+    try:
+        doc = fitz.open(str(file_path))
+    except Exception:
+        raise ValueError("This file is not a valid PDF (it may be corrupted or password-protected).")
+    if doc.needs_pass:
+        doc.close()
+        raise ValueError("This PDF is password-protected. Please upload an unlocked copy.")
     total_doc_pages = len(doc)
     if total_doc_pages > max_pages:
         doc.close()
@@ -92,7 +100,13 @@ def parse_pdf(file_path: Path, max_pages: int = 50) -> ParsedDocument:
     }
     
     doc.close()
-    
+
+    if not any(p.text for p in pages):
+        raise ValueError(
+            "No extractable text found in this PDF. It may be a scanned image; "
+            "please upload a text-based PDF (OCR is not supported)."
+        )
+
     return ParsedDocument(
         file_path=str(file_path),
         filename=file_path.name,

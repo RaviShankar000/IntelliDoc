@@ -43,6 +43,9 @@ AVAILABLE_LLM_OPTIONS: List[Dict[str, str]] = [
 ]
 
 
+SKIPPED_LLM_MODEL = "(skipped: no relevant evidence)"
+
+
 class OpenRouterLLMClient:
     """
     Multi-provider grounded LLM client supporting Groq, Ollama, Hugging Face Inference,
@@ -73,6 +76,13 @@ class OpenRouterLLMClient:
     @last_used_model.setter
     def last_used_model(self, value: str) -> None:
         self._tls.model = value
+
+    def reset_usage(self) -> None:
+        """Start a new request: until an LLM is actually called, report it as skipped
+        (otherwise a refusal shows a stale/default model such as the OpenRouter one)."""
+        self._tls.provider = None
+        self._tls.model = SKIPPED_LLM_MODEL
+        self._tls.error = None
 
     @property
     def last_error(self) -> Optional[str]:

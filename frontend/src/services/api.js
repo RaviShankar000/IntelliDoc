@@ -83,22 +83,23 @@ export async function uploadDocument(file) {
   const deadline = Date.now() + 120_000;
   while (Date.now() < deadline) {
     await new Promise(r => setTimeout(r, 2000));  // wait 2s between polls
+    let statusRes;
     try {
-      const statusRes = await apiFetch(`/documents/status/${meta.id}`);
-      if (statusRes.status === 422) {
-        const err = await statusRes.json();
-        throw new Error(err.detail || 'Indexing failed on the server.');
-      }
-      if (!statusRes.ok) continue;  // transient error, keep polling
-      const status = await statusRes.json();
-      if (status.indexed) {
-        meta.indexed = true;
-        meta.chunk_count = status.chunk_count;
-        return meta;
-      }
-    } catch (e) {
-      if (e.message.includes('Indexing failed')) throw e;
-      // Network error during polling — keep trying
+      statusRes = await apiFetch(`/documents/status/${meta.id}`);
+    } catch {
+      continue;  // network error during polling — keep trying
+    }
+    if (statusRes.status === 422) {
+      // The server rejected the file (corrupt, empty, unsupported structure...).
+      // Surface its message right away instead of polling until the timeout.
+      throw new Error(await parseError(statusRes, 'Indexing failed on the server.'));
+    }
+    if (!statusRes.ok) continue;  // transient error, keep polling
+    const status = await statusRes.json().catch(() => null);
+    if (status?.indexed) {
+      meta.indexed = true;
+      meta.chunk_count = status.chunk_count;
+      return meta;
     }
   }
   throw new Error('Indexing timed out. The document may be too complex. Please try a shorter PDF.');

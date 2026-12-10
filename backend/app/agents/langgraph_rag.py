@@ -57,6 +57,7 @@ class AgenticRAGGraph:
         Executes the agentic workflow (LangGraph-style state machine, implemented without the langgraph package).
         """
         start_time = time.time()
+        self.llm_client.reset_usage()
         
         # Initial State
         state: AgentState = {

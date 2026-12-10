@@ -71,7 +71,8 @@ _COMMON_QUERY_WORDS = {
     "first", "second", "third", "last", "main", "most", "also", "into", "over",
     "other", "their", "there", "then", "than", "them", "these", "those", "such",
     "like", "only", "same", "well", "very", "even", "more", "make", "made",
-    "state", "year", "years", "name", "names", "type", "types", "role", "roles"
+    "state", "year", "years", "name", "names", "type", "types", "role", "roles",
+    "mention", "document", "file", "says", "written", "given", "provided", "list"
 }
 
 def _has_keyword_match(query: str, text: str) -> bool:
@@ -113,6 +114,12 @@ def _chunk_is_relevant(
         if user_scoped:
             if ce >= CE_SCOPED_MIN:
                 return True, f"user_scoped ce={ce:.4f} >= {CE_SCOPED_MIN}"
+            # The cross-encoder under-scores long, mixed-topic chunks (e.g. a
+            # "Who should apply / Stipend & Benefits" page). If the chunk
+            # literally contains the query's key terms, it is in-scope evidence;
+            # the answer verifier still checks whatever the LLM produces.
+            if _has_keyword_match(query, chunk.text or ""):
+                return True, f"user_scoped keyword_match ce={ce:.4f}"
             return False, f"user_scoped rejected: ce={ce:.4f} < {CE_SCOPED_MIN} (unrelated to query)"
 
         # Rule 3: Single technical entity query (e.g. LangGraph, FastAPI, MongoDB) with keyword match

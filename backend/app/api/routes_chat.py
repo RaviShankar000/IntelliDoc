@@ -7,11 +7,12 @@ from fastapi import APIRouter, HTTPException, Header
 from fastapi.responses import StreamingResponse
 from fastapi.concurrency import run_in_threadpool
 from app.config import settings
-from app.models.schemas import ChatRequest, ChatResponse, RetrievalMode, DocumentChunk, RetrievalTraceStep
+from app.models.schemas import ChatRequest, ChatResponse, RetrievalMode, DocumentChunk, RetrievalTraceStep, TechnicalDetails
 from app.api.routes_documents import (
     vector_store, bm25_engine, CHUNK_REGISTRY, DOCUMENT_REGISTRY, visible_documents,
 )
 from app.rag import RAGPipeline
+from app.rag.small_talk import small_talk_reply
 from app.agents import AgenticRAGGraph
 from app.pageindex import StructureAwareRetriever
 from app.rlm import RLMContextExplorer
@@ -180,6 +181,20 @@ def _run_structure_aware(request: ChatRequest) -> ChatResponse:
 
 
 def handle_chat_request(request: ChatRequest, session_id: Optional[str] = None) -> ChatResponse:
+    reply = small_talk_reply(request.query)
+    if reply is not None:
+        return ChatResponse(
+            query=request.query,
+            answer=reply,
+            retrieval_mode=request.retrieval_mode,
+            technical_details=TechnicalDetails(
+                user_query=request.query,
+                llm_model="(none: conversational reply)",
+                verification_status="Conversational",
+            ),
+            grounding_status="Conversational",
+        )
+
     scope_request(request, session_id)
 
     mode = request.retrieval_mode

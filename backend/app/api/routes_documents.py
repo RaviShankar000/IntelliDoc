@@ -6,7 +6,7 @@ import shutil
 import datetime
 import threading
 from pathlib import Path
-from typing import List, Dict, Optional
+from typing import List, Dict, Optional, Tuple
 from fastapi import APIRouter, UploadFile, File, HTTPException, Header
 from app.config import settings
 from app.models.schemas import DocumentMetadata, DocumentChunk, ChunkingStrategy, DocumentHierarchy
@@ -55,8 +55,24 @@ CHUNK_REGISTRY: Dict[str, List[DocumentChunk]] = {}
 # cleanup worker and request handlers all touch them).
 REGISTRY_LOCK = threading.RLock()
 
-# Error log for background indexing failures
-INDEX_ERRORS: Dict[str, str] = {}
+# Background indexing failures: doc_id -> (owner session, user-facing message).
+# Bounded so a long-running server doesn't accumulate them forever.
+INDEX_ERRORS: Dict[str, Tuple[str, str]] = {}
+MAX_INDEX_ERRORS = 500
+GENERIC_INDEX_ERROR = (
+    "Could not read this file. Please check that it is a valid, non-empty PDF, CSV or JSON file."
+)
+
+
+def record_index_error(doc_id: str, session_id: str, error: Exception) -> str:
+    # ValueErrors are raised deliberately by the parsers with user-facing text;
+    # anything else is an internal error whose message would just confuse users.
+    message = str(error) if isinstance(error, ValueError) else GENERIC_INDEX_ERROR
+    with REGISTRY_LOCK:
+        while len(INDEX_ERRORS) >= MAX_INDEX_ERRORS:
+            INDEX_ERRORS.pop(next(iter(INDEX_ERRORS)))
+        INDEX_ERRORS[doc_id] = (session_id, message)
+    return message
 
 vector_store = VectorStore()
 bm25_engine = BM25SearchEngine()
@@ -395,7 +411,7 @@ async def upload_document(
             gc.collect()
             print(f"[Upload] {clean_original_name}: indexed {updated.chunk_count} chunks.")
         except Exception as e:
-            INDEX_ERRORS[doc_id] = str(e)
+            record_index_error(doc_id, session_id, e)
             with REGISTRY_LOCK:
                 DOCUMENT_REGISTRY.pop(doc_id, None)
                 CHUNK_REGISTRY.pop(doc_id, None)
@@ -415,8 +431,9 @@ async def upload_document(
 @router.get("/status/{doc_id}")
 def get_index_status(doc_id: str, x_session_id: Optional[str] = Header(default=None)):
     """Poll endpoint: returns the current indexing state for a document."""
-    if doc_id in INDEX_ERRORS:
-        raise HTTPException(status_code=422, detail=INDEX_ERRORS[doc_id])
+    failure = INDEX_ERRORS.get(doc_id)
+    if failure is not None and failure[0] == normalize_session_id(x_session_id):
+        raise HTTPException(status_code=422, detail=failure[1])
     doc = _get_visible_or_404(doc_id, x_session_id)
     return {"id": doc_id, "indexed": doc.indexed, "chunk_count": doc.chunk_count}
 

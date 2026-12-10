@@ -312,3 +312,136 @@ def test_llm_retries_rate_limit_then_succeeds(monkeypatch):
     assert ans == "Answer from Groq [1]."
     assert len(calls) == 3
     assert llm.last_used_provider == "groq"
+
+
+def test_scoped_gate_keeps_low_ce_chunk_that_contains_query_keyword():
+    """Regression: a mixed-topic JD page ("Who Should Apply ... Stipend & Benefits")
+    got CE ≈ -9.3 and was rejected even though the user selected the doc and the
+    chunk literally contains "stipend"."""
+    from app.models.schemas import DocumentChunk
+    from app.rag.relevance_gate import _chunk_is_relevant
+
+    def chunk(text):
+        return DocumentChunk(
+            chunk_id="c1", document_id="doc_x", document_name="JD.pdf", text=text,
+            page_number=2, char_count=len(text),
+            vector_score=0.27, rerank_score=-9.33,
+        )
+
+    stipend = chunk("Who Should Apply? Passionate communicators. Stipend & Benefits: Probation 15,000 (Fixed)")
+    ok, reason = _chunk_is_relevant(stipend, None, True, user_scoped=True, query="tell the stipend mentioned")
+    assert ok and "keyword_match" in reason
+
+    unrelated = chunk("Who Should Apply? Passionate communicators with persuasive skills")
+    ok, _ = _chunk_is_relevant(unrelated, None, True, user_scoped=True, query="tell the stipend mentioned")
+    assert not ok
+
+
+def test_llm_badge_reports_skipped_when_no_llm_call_is_made():
+    from app.llm.openrouter_client import OpenRouterLLMClient, SKIPPED_LLM_MODEL
+
+    client = OpenRouterLLMClient()
+    client.reset_usage()
+    assert client.last_used_provider is None
+    assert client.last_used_model == SKIPPED_LLM_MODEL
+
+
+# --- Upload robustness ------------------------------------------------------
+
+def test_dataset_parser_handles_windows_encoding_and_semicolons(tmp_path):
+    from app.ingestion.dataset_parser import load_dataset_dataframe
+
+    latin = tmp_path / "excel.csv"
+    latin.write_bytes("question,answer\ncaf\xe9 hours?,Open 9am\n".encode("cp1252"))
+    df, _ = load_dataset_dataframe(latin)
+    assert df.iloc[0]["question"] == "café hours?"
+
+    semi = tmp_path / "semi.csv"
+    semi.write_text("question;answer\nparking fee?;50 dollars\n")
+    df, _ = load_dataset_dataframe(semi)
+    assert list(df.columns) == ["question", "answer"]
+
+
+@pytest.mark.parametrize("name,content,message", [
+    ("empty.csv", b"", "empty"),
+    ("header_only.csv", b"a,b\n", "empty"),
+    ("broken.json", b'{"a": ', "Invalid JSON"),
+    ("scalars.json", b"[1, 2, 3]", "list of objects"),
+    ("empty.json", b"[]", "empty"),
+])
+def test_dataset_parser_rejects_bad_files_with_readable_message(tmp_path, name, content, message):
+    from app.ingestion.dataset_parser import load_dataset_dataframe
+
+    path = tmp_path / name
+    path.write_bytes(content)
+    with pytest.raises(ValueError, match=message):
+        load_dataset_dataframe(path)
+
+
+def test_pdf_parser_rejects_corrupt_empty_and_textless_pdfs(tmp_path):
+    import fitz
+    from app.ingestion.pdf_parser import parse_pdf
+
+    (tmp_path / "zero.pdf").write_bytes(b"")
+    (tmp_path / "fake.pdf").write_bytes(b"not a pdf")
+    doc = fitz.open(); doc.new_page(); doc.save(str(tmp_path / "scan.pdf")); doc.close()
+
+    for name, message in [("zero.pdf", "empty"), ("fake.pdf", "not a valid PDF"), ("scan.pdf", "No extractable text")]:
+        with pytest.raises(ValueError, match=message):
+            parse_pdf(tmp_path / name)
+
+
+def test_index_errors_are_friendly_and_visible_only_to_uploader():
+    from fastapi import HTTPException
+    from app.api import routes_documents as rd
+
+    msg = rd.record_index_error("doc_0badf00d", "owner-session-1", AttributeError("'int' object has no attribute 'lower'"))
+    assert msg == rd.GENERIC_INDEX_ERROR
+    with pytest.raises(HTTPException) as owner:
+        rd.get_index_status("doc_0badf00d", "owner-session-1")
+    assert owner.value.status_code == 422
+    with pytest.raises(HTTPException) as other:
+        rd.get_index_status("doc_0badf00d", "someone-else-1")
+    assert other.value.status_code == 404
+    rd.INDEX_ERRORS.pop("doc_0badf00d", None)
+
+
+# --- Chat input -------------------------------------------------------------
+
+def test_chat_request_rejects_blank_and_oversized_queries():
+    from pydantic import ValidationError
+    from app.models.schemas import ChatRequest, MAX_QUERY_CHARS
+
+    assert ChatRequest(query="  library hours  ").query == "library hours"
+    for bad in ["", "   ", "x" * (MAX_QUERY_CHARS + 1)]:
+        with pytest.raises(ValidationError):
+            ChatRequest(query=bad)
+    with pytest.raises(ValidationError):
+        ChatRequest(query="ok", top_k=500)
+
+
+def test_small_talk_gets_a_conversational_reply_without_retrieval():
+    from app.api.routes_chat import handle_chat_request
+    from app.models.schemas import ChatRequest
+    from app.rag.small_talk import small_talk_reply
+
+    assert small_talk_reply("Hi!") and small_talk_reply("thank you") and small_talk_reply("  BYE ")
+    assert small_talk_reply("hi, what are the library hours?") is None
+
+    # Works even when the session has no documents at all (no 400 from scoping).
+    response = handle_chat_request(ChatRequest(query="hello"), "empty-session-123")
+    assert response.grounding_status == "Conversational"
+    assert "could not find" not in response.answer.lower()
+
+
+def test_history_is_only_added_to_genuine_follow_ups():
+    from app.rag.query_transformer import QueryTransformer
+
+    qt = QueryTransformer()
+    history = ["What are the library hours?"]
+    # Self-contained question: the previous topic must not leak in.
+    assert qt.transform_query("When is the add/drop deadline?", history) == "When is the add/drop deadline?"
+    # Real follow-ups get context from the previous turn.
+    assert "library" in qt.transform_query("What about Sunday?", history)
+    assert "library" in qt.transform_query("Is it open on holidays?", history)
+    assert "library" in qt.transform_query("timings?", history)

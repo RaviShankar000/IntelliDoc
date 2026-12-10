@@ -1,6 +1,6 @@
 from enum import Enum
 from typing import List, Optional, Dict, Any
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 class RetrievalMode(str, Enum):
     BASIC_RAG = "basic_rag"
@@ -84,17 +84,28 @@ class TechnicalDetails(BaseModel):
     trace_steps: List[RetrievalTraceStep] = []
     execution_time_ms: float = 0.0
 
+MAX_QUERY_CHARS = 2000
+
+
 class ChatRequest(BaseModel):
-    query: str
+    query: str = Field(..., max_length=MAX_QUERY_CHARS)
     retrieval_mode: RetrievalMode = RetrievalMode.ADVANCED_RAG
     chunking_strategy: ChunkingStrategy = ChunkingStrategy.FIXED_SIZE
     document_ids: Optional[List[str]] = None
     user_scoped: bool = False   # True when user explicitly named/selected a specific document
-    top_k: int = 5
+    top_k: int = Field(default=5, ge=1, le=20)
     conversation_id: Optional[str] = None
     llm_provider: Optional[str] = None
     llm_model: Optional[str] = None
     chat_history: Optional[List[Dict[str, str]]] = None
+
+    @field_validator("query")
+    @classmethod
+    def _query_not_blank(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Query must not be empty.")
+        return value
 
 class ChatResponse(BaseModel):
     query: str

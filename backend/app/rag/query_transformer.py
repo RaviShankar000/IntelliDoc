@@ -46,6 +46,23 @@ class QueryTransformer:
 
         return cleaned, matched
 
+    _FOLLOW_UP_REFERENCES = {
+        "it", "its", "it's", "that", "this", "they", "them", "those", "these",
+        "he", "she", "his", "her", "same", "above", "previous", "former", "latter",
+    }
+    _FOLLOW_UP_OPENERS = ("what about", "how about", "and ", "also ", "what else", "tell me more", "more ")
+
+    @classmethod
+    def is_follow_up(cls, query: str) -> bool:
+        """True when a query can't stand on its own and needs the previous turn."""
+        q = query.lower().strip()
+        words = re.findall(r"[a-z0-9']+", q)
+        if len(words) <= 2:
+            return True
+        if q.startswith(cls._FOLLOW_UP_OPENERS):
+            return True
+        return any(w in cls._FOLLOW_UP_REFERENCES for w in words)
+
     def transform_query(
         self,
         original_query: str,
@@ -62,10 +79,11 @@ class QueryTransformer:
         if len(query_strip.split()) > 7:
             return query_strip
 
-        # Short follow-ups ("what about fees?") borrow a few content words from the
-        # most recent user turns so retrieval has enough context. Ordered and
-        # de-duplicated deterministically (most recent turn first).
-        if history_context:
+        # Only genuine follow-ups ("what about its fees?", "and on Sunday?", "fees?")
+        # borrow content words from the most recent user turns. A short but
+        # self-contained question ("When is the add/drop deadline?") must not, or
+        # the previous topic leaks into retrieval and pulls in unrelated rows.
+        if history_context and self.is_follow_up(query_strip):
             stop = {"about", "which", "there", "their", "these", "those", "would", "could", "should", "what", "where"}
             current = {w.lower() for w in re.findall(r"[a-zA-Z0-9]+", query_strip)}
             unique_kw: List[str] = []

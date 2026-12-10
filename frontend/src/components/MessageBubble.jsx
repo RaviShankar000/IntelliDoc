@@ -25,6 +25,7 @@ export default function MessageBubble({ message, isLastUser, userRef }) {
   const chunks = response?.retrieved_chunks || [];
   const tech = response?.technical_details;
   const groundingStatus = response?.grounding_status || 'Grounded';
+  const isConversational = groundingStatus === 'Conversational';
   const isGrounded = !groundingStatus.toLowerCase().includes('insufficient') &&
                      !groundingStatus.toLowerCase().includes('unverified') &&
                      !groundingStatus.toLowerCase().includes('hallucinated') &&
@@ -36,7 +37,7 @@ export default function MessageBubble({ message, isLastUser, userRef }) {
 
         {/* Grounding & Model Indicator */}
         <div className="flex items-center flex-wrap gap-2 mb-2 text-[11px]">
-          {isGrounded ? (
+          {isConversational ? null : isGrounded ? (
             <span className="text-[#10b981] flex items-center gap-1">
               <Check className="w-3 h-3" /> Grounded Answer ({groundingStatus})
             </span>
@@ -45,7 +46,7 @@ export default function MessageBubble({ message, isLastUser, userRef }) {
               <AlertCircle className="w-3 h-3" /> Insufficient Evidence
             </span>
           )}
-          {tech?.llm_model && (
+          {tech?.llm_model && !isConversational && (
             <span className="text-[#8E8E8E] bg-[#171717] border border-[#303030] px-2 py-0.5 rounded">
               {tech.llm_provider ? `${tech.llm_provider}: ` : ''}{tech.llm_model}
             </span>
