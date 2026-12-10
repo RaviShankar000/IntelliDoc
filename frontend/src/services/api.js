@@ -1,4 +1,4 @@
-const RAW_URL = import.meta.env.VITE_API_URL || (import.meta.env.PROD ? 'https://intellidoc-backend-production.up.railway.app' : 'http://localhost:8000');
+const RAW_URL = import.meta.env.VITE_API_URL || (import.meta.env.PROD ? 'https://intellidoc-api-pjgu.onrender.com' : 'http://localhost:8000');
 const API_BASE_URL = `${RAW_URL.replace(/\/$/, '')}/api`;
 
 // Each browser gets its own random session id. The backend only shows a session
