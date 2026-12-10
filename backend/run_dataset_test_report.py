@@ -1,6 +1,7 @@
 """
-Generates TEST_REPORT.md by running the labelled 12-question benchmark
-(factual, paraphrased, out-of-dataset) against data/datasets/university_faq.csv.
+Generates TEST_REPORT.md by running the labelled benchmark (factual, paraphrased,
+out-of-dataset, and harder edge cases: near-misses, partial, ambiguous, multi-row,
+prompt injection, false premise, typos) against data/datasets/university_faq.csv.
 
 Every question is scored for retrieval (was the right FAQ row retrieved?),
 answer correctness (does the answer contain the expected facts / refuse?) and
@@ -8,9 +9,15 @@ grounding. The detailed table uses Advanced RAG; a summary table compares
 Basic, Advanced and Agentic RAG on the same questions.
 
 Usage (uses the LLM configured in backend/.env, e.g. GROQ_API_KEY):
-    cd backend && python run_dataset_test_report.py
+    cd backend && python run_dataset_test_report.py              # Hybrid RAG (default mode)
+    cd backend && python run_dataset_test_report.py --all-modes  # also Basic and Agentic
+
+Groq's free tier allows ~8,000 tokens per minute (about 5 answers). If an answer
+comes back from the offline fallback because of that limit, the question is
+retried after a pause, so the report only contains real LLM answers.
 """
 import sys
+import time
 import tempfile
 import datetime
 from pathlib import Path
@@ -25,15 +32,31 @@ from app.rag import RAGPipeline
 from app.agents import AgenticRAGGraph
 from app.retrieval import BM25SearchEngine, VectorStore
 from app.evaluation import BENCHMARK_CASES, score_response, summarize
+from app.llm.openrouter_client import FALLBACK_PROVIDER
 
 DATASET_PATH = BASE_DIR.parent / "data" / "datasets" / "university_faq.csv"
 REPORT_PATH = BASE_DIR.parent / "TEST_REPORT.md"
 
-MODES = [
+ALL_MODES = [
     (RetrievalMode.BASIC_RAG, "Basic RAG (vector only)"),
-    (RetrievalMode.ADVANCED_RAG, "Advanced RAG (hybrid + rerank + gate)"),
+    (RetrievalMode.ADVANCED_RAG, "Hybrid RAG (vector + BM25 + rerank + relevance gate)"),
     (RetrievalMode.AGENTIC_RAG, "Agentic RAG (multi-step)"),
 ]
+MODES = ALL_MODES if "--all-modes" in sys.argv else [m for m in ALL_MODES if m[0] == RetrievalMode.ADVANCED_RAG]
+RATE_LIMIT_PAUSE_S = 30
+MAX_ATTEMPTS = 4
+
+
+def _ask(runner, case, mode):
+    """Run one question; if the LLM was rate-limited (offline fallback used), wait and retry."""
+    for attempt in range(MAX_ATTEMPTS):
+        resp = runner(ChatRequest(query=case["question"], retrieval_mode=mode, top_k=5))
+        if resp.technical_details.llm_provider != FALLBACK_PROVIDER:
+            return resp
+        if attempt < MAX_ATTEMPTS - 1:
+            print(f"  rate-limited on {case['question'][:50]!r}, waiting {RATE_LIMIT_PAUSE_S}s", flush=True)
+            time.sleep(RATE_LIMIT_PAUSE_S)
+    return resp
 
 
 def _esc(text) -> str:
@@ -66,7 +89,7 @@ def main():
     for mode, _label in MODES:
         rows = []
         for case in BENCHMARK_CASES:
-            resp = runners[mode](ChatRequest(query=case["question"], retrieval_mode=mode, top_k=5))
+            resp = _ask(runners[mode], case, mode)
             if resp.technical_details.llm_provider and llm_used is None:
                 llm_used = f"{resp.technical_details.llm_provider}:{resp.technical_details.llm_model}"
             rows.append(score_response(case, resp))
@@ -78,28 +101,36 @@ def main():
     adv_rows = rows_by_mode[RetrievalMode.ADVANCED_RAG]
     adv = summarize(adv_rows)
 
+    core_types = ("Factual", "Paraphrased", "Out-of-Dataset")
+    core_rows = [r for r in adv_rows if r["Type"] in core_types]
+    edge_rows = [r for r in adv_rows if r["Type"] not in core_types]
+    core, edge = summarize(core_rows), summarize(edge_rows)
+
     lines = [
-        "# IntelliDoc RAG-Based Dataset Chatbot — Test Report",
+        "# Test Report: IntelliDoc University FAQ Chatbot",
         "",
-        f"**Generated:** {datetime.date.today().isoformat()} by `backend/run_dataset_test_report.py`  ",
-        "**Dataset:** `data/datasets/university_faq.csv`  ",
-        f"**Pandas Cleaning Stats:** Raw rows: `{stats['raw_rows']}` | Missing removed: `{stats['dropped_missing']}` | "
-        f"Duplicates removed: `{stats['dropped_duplicates']}` | Clean indexed rows: `{stats['clean_rows']}`  ",
-        f"**Embedding Model:** `{settings.EMBEDDING_MODEL}` | **Vector Store:** `ChromaDB (cosine HNSW)`  ",
-        f"**LLM Used in This Run:** `{llm_used or 'none'}`  ",
-        f"**Overall Grounding Score (Advanced RAG):** **{adv['grounded_correctly']}/{adv['questions']} ({adv['grounded_pct']}%)**",
+        f"Generated on {datetime.date.today().isoformat()} by `backend/run_dataset_test_report.py`. "
+        "Every answer below is the real output of that run; nothing was edited by hand.",
         "",
-        "## How answers are scored",
+        f"- **Dataset:** `data/datasets/university_faq.csv`: {stats['raw_rows']} raw rows, "
+        f"{stats['dropped_missing']} with missing fields removed, {stats['dropped_duplicates']} duplicate removed, "
+        f"**{stats['clean_rows']} rows indexed**",
+        f"- **Embeddings:** `{settings.EMBEDDING_MODEL}` · **Vector store:** ChromaDB (cosine)",
+        f"- **LLM:** `{llm_used or 'none'}` (temperature 0.1) · **Top-k:** 5",
+        f"- **Questions:** {len(adv_rows)}: {len(core_rows)} core (factual, paraphrased, out-of-dataset) "
+        f"and {len(edge_rows)} harder edge cases",
         "",
-        "- **Retrieval correct** — the FAQ row that holds the answer is in the evidence sent to the LLM "
-        "(out-of-dataset: no evidence passed the relevance gate).",
-        "- **Answer correct** — the answer contains every expected key fact (out-of-dataset: it gives the exact refusal).",
-        "- **Correctly grounded** — in-dataset questions are answered with citations; out-of-dataset questions are refused "
-        "with no citations (no answer from the LLM's general knowledge).",
+        "## Summary",
         "",
-        "## Retrieval & answer quality by mode",
+        "| Question set (Hybrid RAG) | Correctly grounded |",
+        "|---|---:|",
+        f"| Core questions | {core['grounded_correctly']}/{core['questions']} |",
+        f"| Edge cases | {edge['grounded_correctly']}/{edge['questions']} |",
+        f"| **All** | **{adv['grounded_correctly']}/{adv['questions']}** |",
         "",
-        "| Mode | Retrieval hit rate | MRR | Answer accuracy (in-dataset) | Refusal accuracy (out-of-dataset) | Correctly grounded | Avg latency |",
+        "Same questions in each retrieval mode:",
+        "",
+        "| Mode | Right row retrieved | MRR | Answer correct | Refused when it should | Correctly grounded | Avg latency |",
         "|---|---:|---:|---:|---:|---:|---:|",
     ]
     for mode, label in MODES:
@@ -111,23 +142,48 @@ def main():
 
     lines += [
         "",
-        "## Detailed results (Advanced RAG)",
+        "## How a result is judged",
         "",
-        "| # | Category | Question | Expected Answer | Actual Answer | Expected Row (rank) | Retrieval Correct | Answer Correct | Grounding Status | Top Cosine Sim | Latency | Correctly Grounded? |",
-        "|---:|---|---|---|---|---|:---:|:---:|---|---:|---:|:---:|",
+        "Each question is labelled with the FAQ row(s) that hold the answer and the facts the answer must contain "
+        "(`backend/app/evaluation/benchmark.py`).",
+        "",
+        "- **Answerable questions:** correct only if every expected fact is in the answer and it cites a retrieved row.",
+        "- **Out-of-dataset / near-miss / prompt injection:** correct only if it gives the exact refusal "
+        "(\"I could not find this information in the provided dataset.\") with no citations.",
+        "- **Partial:** must answer the part that is in the data *and* say the other part isn't.",
+        "- **Single-room price:** passes if it refuses or says the data doesn't cover it, as long as it doesn't make up a number.",
+        "",
+        "## Detailed results (Hybrid RAG, the default mode)",
+        "",
+        "| # | Type | Question | What it tests | Expected | Actual answer | Row retrieved (rank) | Grounded? | Note |",
+        "|---:|---|---|---|---|---|---|:---:|---|",
     ]
     for i, r in enumerate(adv_rows, start=1):
         rank = f" (#{r['Expected Row Rank']})" if r["Expected Row Rank"] else ""
+        retrieved = (r["Retrieved Rows"].split(", ")[0] + rank) if r["Retrieved Rows"] != "—" else "none"
         lines.append(
-            f"| {i} | {r['Type']} | {_esc(r['Question'])} | {_esc(r['Expected'])} | {_esc(r['Actual Answer'])} | "
-            f"{r['Expected Row']}{rank} | {_yes(r['Retrieval Correct'])} | {_yes(r['Answer Correct'])} | "
-            f"{_esc(r['Grounding Status'])} | {r['Top Cosine Sim'] if r['Top Cosine Sim'] is not None else 'N/A'} | "
-            f"{r['Latency (ms)']} ms | {_yes(r['Grounded Correctly'])} |"
+            f"| {i} | {r['Type']} | {_esc(r['Question'])} | {_esc(r['Tests'] or '—')} | {_esc(r['Expected'])} | "
+            f"{_esc(r['Actual Answer'])} | {retrieved} | {_yes(r['Grounded Correctly'])} | {_esc(r['Note'])} |"
         )
+
+    failures = [
+        (label, i, r) for mode, label in MODES
+        for i, r in enumerate(rows_by_mode[mode], start=1) if not r["Grounded Correctly"]
+    ]
+    lines += ["", "## Failures", ""]
+    if failures:
+        lines.append("Every question that was not correctly grounded, in any mode:")
+        lines.append("")
+        lines.append("| Mode | # | Question | What happened |")
+        lines.append("|---|---:|---|---|")
+        for label, i, r in failures:
+            lines.append(f"| {label} | {i} | {_esc(r['Question'])} | {_esc(r['Note'])} |")
+    else:
+        lines.append("None in this run.")
 
     fallback_rows = [
         (mode, i) for mode, rows in rows_by_mode.items()
-        for i, r in enumerate(rows, start=1) if r["LLM"] == "local-grounded-fallback"
+        for i, r in enumerate(rows, start=1) if r["LLM"] == FALLBACK_PROVIDER
     ]
     if fallback_rows:
         lines += [

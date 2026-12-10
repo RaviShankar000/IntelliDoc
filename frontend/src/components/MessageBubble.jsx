@@ -43,7 +43,8 @@ export default function MessageBubble({ message, isLastUser, userRef }) {
             </span>
           ) : (
             <span className="text-[#f59e0b] flex items-center gap-1">
-              <AlertCircle className="w-3 h-3" /> Insufficient Evidence
+              <AlertCircle className="w-3 h-3" />{' '}
+              {groundingStatus.toLowerCase().includes('insufficient') ? 'Insufficient Evidence' : groundingStatus}
             </span>
           )}
           {tech?.llm_model && !isConversational && (

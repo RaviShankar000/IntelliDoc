@@ -1,3 +1,4 @@
+import difflib
 import re
 import threading
 from typing import List, Optional, Tuple, Any
@@ -46,6 +47,29 @@ class BM25SearchEngine:
 
     def tokenize(self, text: str) -> List[str]:
         return tokenize(text)
+
+    def correct_spelling(self, query: str) -> str:
+        """Fix obvious typos ("attendnce" -> "attendance") using the indexed text as the dictionary.
+
+        Conservative on purpose so real out-of-dataset words are not "corrected" into
+        dataset words (which would make a refusal turn into a wrong answer): only words
+        of 4+ letters that don't occur in the data, matched to a dataset word with the
+        same first letter, a similar length and a similarity of at least 0.88.
+        """
+        vocab = {t for doc in self.tokenized_corpus for t in doc if t.isalpha()}
+        if not vocab:
+            return query
+
+        def fix(match):
+            word = match.group(0)
+            low = word.lower()
+            if len(low) < 4 or low in vocab or low in STOPWORDS:
+                return word
+            candidates = [v for v in vocab if v[0] == low[0] and abs(len(v) - len(low)) <= 2]
+            best = difflib.get_close_matches(low, candidates, n=1, cutoff=0.88)
+            return best[0] if best else word
+
+        return re.sub(r"[A-Za-z]+", fix, query)
 
     def index_chunks(self, chunks: List[DocumentChunk]):
         chunks = list(chunks)

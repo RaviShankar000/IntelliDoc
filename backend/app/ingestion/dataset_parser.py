@@ -1,5 +1,6 @@
 import csv
 import json
+import re
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 import pandas as pd
@@ -123,7 +124,14 @@ def load_dataset_dataframe(file_path: Path, max_rows: int = 5000) -> Tuple[pd.Da
     df = df.drop_duplicates()
     content_cols = [c for c in df.columns if c.lower() not in {"id", "row_id", "index"}]
     if content_cols:
-        df = df.drop_duplicates(subset=content_cols)
+        # Near-duplicates too: rows that differ only in case, spacing or
+        # punctuation ("Is parking free?" vs "is parking  free") count as one.
+        def _norm(value) -> str:
+            text = "" if pd.isna(value) else str(value).lower()
+            return re.sub(r"\s+", " ", re.sub(r"[^\w\s]", " ", text)).strip()
+
+        dedupe_key = df[content_cols].apply(lambda row: "|".join(_norm(v) for v in row), axis=1)
+        df = df[~dedupe_key.duplicated()]
     dropped_duplicates = int(before_dupes - len(df))
 
     df = df.fillna("").reset_index(drop=True)

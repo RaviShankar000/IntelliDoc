@@ -221,7 +221,10 @@ def test_resume_pdf_projects_query_strips_filename_and_grounds(tmp_path):
         res = pipe.run_advanced_rag(ChatRequest(query=cleaned_q, user_scoped=matched))
         assert "IntelliDoc" in res.answer
         assert "MiniLLaMA" in res.answer
-        assert res.grounding_status == "Fully Supported"
+        # Offline test run (no LLM): the extractive fallback is labelled as unverified.
+        from app.llm.openrouter_client import FALLBACK_PROVIDER, FALLBACK_STATUS
+        expected = FALLBACK_STATUS if res.technical_details.llm_provider == FALLBACK_PROVIDER else "Fully Supported"
+        assert res.grounding_status == expected
     finally:
         settings.CHROMA_PERSIST_DIR = old_dir
 

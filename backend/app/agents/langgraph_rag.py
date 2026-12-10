@@ -17,6 +17,7 @@ from app.config import settings
 from app.rag.answer_verifier import AnswerVerifier
 from app.rag.relevance_gate import select_relevant_evidence, CE_ABSOLUTE_ACCEPT
 from app.llm import OpenRouterLLMClient, EXACT_REFUSAL_MESSAGE
+from app.llm.openrouter_client import FALLBACK_PROVIDER, FALLBACK_STATUS
 
 # Define LangGraph Agent State
 class AgentState(TypedDict):
@@ -58,6 +59,9 @@ class AgenticRAGGraph:
         """
         start_time = time.time()
         self.llm_client.reset_usage()
+        fixed_query = self.bm25_engine.correct_spelling(request.query)
+        if fixed_query != request.query:
+            request = request.model_copy(update={"query": fixed_query})
         
         # Initial State
         state: AgentState = {
@@ -140,7 +144,10 @@ class AgenticRAGGraph:
             citations=state["citations"],
             retrieved_chunks=state["compressed_context"],
             technical_details=tech_details,
-            grounding_status=f"Agentic Grounded ({state['verification_status']})"
+            grounding_status=(
+                state["verification_status"] if state["verification_status"] == FALLBACK_STATUS
+                else f"Agentic Grounded ({state['verification_status']})"
+            )
         )
 
     def _node_analyze_query(self, state: AgentState) -> AgentState:
@@ -288,12 +295,7 @@ class AgenticRAGGraph:
         ans, citations = self.llm_client.generate_answer(
             query=state["user_query"],
             context_chunks=state["compressed_context"],
-            system_instruction=(
-                "You are an Agentic Document Research Assistant.\n"
-                "Answer using only the retrieved context. If the context does not contain the answer, "
-                'say: "I could not find this information in the provided dataset." Do not invent facts.\n'
-                "Use bracketed citations e.g. [1], [2] for every claim."
-            ),
+            # Same grounding prompt as the other modes (openrouter_client.generate_answer).
             llm_provider=state.get("llm_provider"),
             llm_model=state.get("llm_model"),
             chat_history=state.get("chat_history"),
@@ -324,10 +326,17 @@ class AgenticRAGGraph:
 
         # Safeguard: if answer indicates insufficient evidence, clear citations list
         ans_lower = state["answer"].lower()
-        if "could not find" in ans_lower or "couldn't find enough information" in ans_lower or "do not provide enough information" in ans_lower or "do not contain enough relevant information" in ans_lower or "insufficient evidence" in ans_lower:
+        says_missing = any(p in ans_lower for p in (
+            "could not find", "couldn't find enough information", "do not provide enough information",
+            "do not contain enough relevant information", "insufficient evidence",
+        ))
+        cites_sources = re.search(r"\[\d+\]|【\d+", state["answer"]) is not None
+        if says_missing and not cites_sources:  # partial answers keep their sources
             state["citations"] = []
 
         state["verification_status"] = ver["status"]
+        if self.llm_client.last_used_provider == FALLBACK_PROVIDER and state["citations"]:
+            state["verification_status"] = FALLBACK_STATUS
         state["trace_steps"].append(RetrievalTraceStep(
             step_number=len(state["trace_steps"]) + 1,
             title="Agent: Claim Verification",

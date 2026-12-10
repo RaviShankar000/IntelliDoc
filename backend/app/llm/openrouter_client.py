@@ -7,6 +7,13 @@ from app.config import settings
 from app.models.schemas import DocumentChunk, Citation
 
 EXACT_REFUSAL_MESSAGE = "I could not find this information in the provided dataset."
+FALLBACK_PROVIDER = "local-grounded-fallback"
+FALLBACK_STATUS = "Unverified (LLM unavailable)"
+FALLBACK_NOTICE = (
+    "The AI model is not available right now (no API key, or the provider is rate-limited), "
+    "so I can't write a checked answer. These are the closest rows in the dataset; "
+    "they may not answer your question:\n\n"
+)
 
 # Rate limits (429) and transient server errors are retried before falling back
 # to the offline extractive answer. Groq's free tier, for example, has a
@@ -180,9 +187,13 @@ class OpenRouterLLMClient:
             f'"{EXACT_REFUSAL_MESSAGE}" Do not invent facts.\n'
             "STRICT RULES:\n"
             "1. Use ONLY facts explicitly present in the retrieved context below. Never use pretrained or general knowledge.\n"
-            f'2. If the context does not answer the question or is unrelated, respond with EXACTLY: "{EXACT_REFUSAL_MESSAGE}"\n'
-            "3. Do NOT extrapolate, guess, or invent numbers, names, or policies.\n"
-            "4. Cite supporting sources inline using bracketed numbers such as [1], [2]."
+            f'2. If the context contains none of the information asked for, or is unrelated, respond with EXACTLY: "{EXACT_REFUSAL_MESSAGE}"\n'
+            "3. If the context answers only part of the question, answer that part and say plainly which part "
+            "is not in the provided dataset. Do not guess the missing part.\n"
+            "4. If the question assumes something the context contradicts (for example a wrong time or amount), "
+            "do NOT refuse: say that the assumption is not correct and state what the context says instead.\n"
+            "5. Do NOT extrapolate, guess, or invent numbers, names, or policies.\n"
+            "6. Cite supporting sources inline using bracketed numbers such as [1], [2]."
         )
 
         user_prompt = f"USER QUESTION: {query}\n\nRETRIEVED CONTEXT:\n{joined_context}\n\nYOUR ANSWER:"
@@ -261,6 +272,11 @@ class OpenRouterLLMClient:
         self.last_used_provider = "local-grounded-fallback"
         self.last_used_model = "extractive-grounded"
         answer_text = self._fallback_grounded_synthesis(query, context_chunks, citations)
+        if answer_text.strip() != EXACT_REFUSAL_MESSAGE:
+            # Without an LLM nothing checks whether these rows actually answer the question
+            # (e.g. "MBA fee" retrieves the B.Tech fee row), so say so instead of presenting
+            # them as an answer.
+            answer_text = FALLBACK_NOTICE + answer_text.replace("Based on the retrieved evidence:\n\n", "", 1)
         return answer_text, citations
 
     def _call_openai_compatible(

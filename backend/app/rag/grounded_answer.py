@@ -7,6 +7,7 @@ the same hallucination safeguards and LLM options.
 """
 import time
 from typing import List, Optional
+from app.llm.openrouter_client import FALLBACK_PROVIDER, FALLBACK_STATUS
 from app.models.schemas import (
     ChatRequest,
     ChatResponse,
@@ -71,6 +72,8 @@ def answer_from_candidates(
             answer, citations, relevant = insufficient_answer(request.query), [], []
             ver = {**ver, "status": "Insufficient Evidence"}
 
+    if provider == FALLBACK_PROVIDER and citations:
+        ver = {**ver, "status": FALLBACK_STATUS}
     _step("Source Grounding Verification", f"Verification Status: {ver['status']}.", ver)
 
     return ChatResponse(

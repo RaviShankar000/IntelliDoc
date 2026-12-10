@@ -12,8 +12,9 @@ from app.retrieval import VectorStore, BM25SearchEngine, reciprocal_rank_fusion,
 from app.reranking import get_shared_reranker
 from app.rag.query_transformer import QueryTransformer
 from app.rag.answer_verifier import AnswerVerifier
-from app.rag.relevance_gate import select_relevant_evidence, insufficient_answer
+from app.rag.relevance_gate import select_relevant_evidence, insufficient_answer, is_refusal_only
 from app.llm import OpenRouterLLMClient
+from app.llm.openrouter_client import FALLBACK_PROVIDER, FALLBACK_STATUS
 from app.config import settings
 
 def _debug(msg: str) -> None:
@@ -57,12 +58,20 @@ class RAGPipeline:
         self.verifier = AnswerVerifier()
         self.llm_client = OpenRouterLLMClient()
 
+    def _with_spelling_fixed(self, request: ChatRequest) -> ChatRequest:
+        fixed = self.bm25_engine.correct_spelling(request.query)
+        if fixed != request.query:
+            _debug(f"[SPELLING] {request.query!r} -> {fixed!r}")
+            return request.model_copy(update={"query": fixed})
+        return request
+
     def run_basic_rag(self, request: ChatRequest) -> ChatResponse:
         """
         Basic Naive RAG pipeline: Query -> Vector Search -> LLM -> Answer + Citations.
         """
         start_time = time.time()
         self.llm_client.reset_usage()
+        request = self._with_spelling_fixed(request)
         trace_steps: List[RetrievalTraceStep] = []
 
         # Step 1: Vector Search
@@ -128,14 +137,21 @@ class RAGPipeline:
             detail={"citations_count": len(citations)}
         ))
 
+        grounding_status = "Supported"
+        if self.llm_client.last_used_provider == FALLBACK_PROVIDER and not is_refusal_only(answer_text):
+            grounding_status = FALLBACK_STATUS
+        if is_refusal_only(answer_text):
+            # The LLM looked at the rows and found nothing usable: don't show them as sources.
+            citations, relevant_chunks, grounding_status = [], [], "Insufficient Evidence"
+
         elapsed_ms = round((time.time() - start_time) * 1000, 2)
-        
+
         tech_details = TechnicalDetails(
             user_query=request.query,
             vector_candidates_count=len(vector_chunks),
             llm_model=self.llm_client.last_used_model,
             llm_provider=self.llm_client.last_used_provider,
-            verification_status="Supported",
+            verification_status=grounding_status,
             trace_steps=trace_steps,
             execution_time_ms=elapsed_ms
         )
@@ -147,7 +163,7 @@ class RAGPipeline:
             citations=citations,
             retrieved_chunks=relevant_chunks,
             technical_details=tech_details,
-            grounding_status="Supported"
+            grounding_status=grounding_status
         )
 
     def run_advanced_rag(self, request: ChatRequest) -> ChatResponse:
@@ -157,6 +173,7 @@ class RAGPipeline:
         """
         start_time = time.time()
         self.llm_client.reset_usage()
+        request = self._with_spelling_fixed(request)
         trace_steps: List[RetrievalTraceStep] = []
 
         # Step 1: Query Transformation (with optional conversation history context)
@@ -323,6 +340,9 @@ class RAGPipeline:
             description=f"Verification Status: {ver_result['status']}.",
             detail=ver_result
         ))
+
+        if self.llm_client.last_used_provider == FALLBACK_PROVIDER and not is_refusal_only(answer_text):
+            ver_result = {**ver_result, "status": FALLBACK_STATUS}
 
         elapsed_ms = round((time.time() - start_time) * 1000, 2)
 

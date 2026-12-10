@@ -879,7 +879,8 @@ def render_assistant_message(content: str, meta: Optional[Dict]):
         if is_grounded:
             parts.append(f'<span class="id-ground-ok">{_svg(ICON_CHECK, 12)} Grounded Answer ({html.escape(status)})</span>')
         else:
-            parts.append(f'<span class="id-ground-warn">{_svg(ICON_ALERT, 12)} Insufficient Evidence</span>')
+            warn_label = "Insufficient Evidence" if "insufficient" in status.lower() else status
+            parts.append(f'<span class="id-ground-warn">{_svg(ICON_ALERT, 12)} {html.escape(warn_label)}</span>')
         model = (meta or {}).get("llm_model")
         if model:
             provider = (meta or {}).get("llm_provider")
@@ -1138,14 +1139,25 @@ def main():
                             tmp_dir = Path(tempfile.mkdtemp(prefix="intellidoc_up_"))
                             tmp_path = tmp_dir / uploaded.name
                             tmp_path.write_bytes(uploaded.getvalue())
+                            indexed = None
                             with st.spinner("Cleaning & indexing..."):
-                                chunks, stats, df, ftype = index_source_file(
-                                    tmp_path,
-                                    uploaded.name,
-                                    f"doc_{abs(hash(uploaded.name)) % 100000}",
-                                    vector_store,
-                                    bm25_engine,
-                                )
+                                try:
+                                    indexed = index_source_file(
+                                        tmp_path,
+                                        uploaded.name,
+                                        f"doc_{abs(hash(uploaded.name)) % 100000}",
+                                        vector_store,
+                                        bm25_engine,
+                                    )
+                                except ValueError as exc:  # parser messages are written for users
+                                    st.error(f"Could not use {uploaded.name}: {exc}")
+                                except Exception:
+                                    st.error(
+                                        f"Could not read {uploaded.name}. Please check that it is a valid, "
+                                        "non-empty CSV, JSON or PDF file."
+                                    )
+                            if indexed is not None:
+                                chunks, stats, df, ftype = indexed
                                 st.session_state.active_dataset = {
                                     "name": uploaded.name,
                                     "file_type": ftype,
@@ -1245,17 +1257,23 @@ def main():
                         ]
                         st.session_state.messages.append({"role": "user", "content": prompt})
                         with st.spinner("Searching documents & generating grounded answer..."):
-                            resp = run_query(
-                                query=prompt,
-                                mode_value=st.session_state.mode_val,
-                                top_k=st.session_state.top_k,
-                                llm_provider=llm_provider,
-                                llm_model=llm_model,
-                                chat_history=history_payload,
-                                rag_pipeline=rag_pipeline,
-                                agentic_graph=agentic_graph,
-                                active_doc_name=st.session_state.active_dataset["name"],
-                            )
+                            try:
+                                resp = run_query(
+                                    query=prompt,
+                                    mode_value=st.session_state.mode_val,
+                                    top_k=st.session_state.top_k,
+                                    llm_provider=llm_provider,
+                                    llm_model=llm_model,
+                                    chat_history=history_payload,
+                                    rag_pipeline=rag_pipeline,
+                                    agentic_graph=agentic_graph,
+                                    active_doc_name=st.session_state.active_dataset["name"],
+                                )
+                            except Exception as exc:
+                                print(f"[Streamlit] query failed: {exc!r}")
+                                st.session_state.messages.pop()  # drop the unanswered question
+                                st.error("Something went wrong while answering that question. Please try again.")
+                                st.stop()
                         tech = resp.technical_details
                         chunks_dump = [c.model_dump() for c in resp.retrieved_chunks]
                         st.session_state.active_trace = {

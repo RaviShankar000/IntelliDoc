@@ -5,7 +5,7 @@ Standalone benchmark for IntelliDoc RAG pipeline.
 - Does NOT modify any application code.
 - Uses the actual project implementations as-is.
 - All timings in milliseconds.
-- Run from: /Users/kravishankarpatro/Desktop/projects/IntelliDoc/backend/
+- Run from the backend/ directory
   with the venv activated.
 
 Usage:

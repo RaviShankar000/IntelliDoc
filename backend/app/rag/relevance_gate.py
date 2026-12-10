@@ -41,6 +41,12 @@ INSUFFICIENT_ANSWER = (
 )
 
 
+def is_refusal_only(answer: str) -> bool:
+    """True when the answer is just the refusal sentence (nothing else answered)."""
+    text = " ".join((answer or "").split()).strip().lower()
+    return text.startswith("i could not find this information") and len(text) < 90
+
+
 def insufficient_answer(query: str) -> str:
     return INSUFFICIENT_ANSWER
 

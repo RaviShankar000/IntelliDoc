@@ -55,7 +55,11 @@ class AnswerVerifier:
             "not available in the provided",
             "no relevant information",
         ]
-        if any(phrase in answer.lower() for phrase in INSUFFICIENT_PHRASES):
+        # A partial answer ("Tuition is $6,200 [1]; the parking fee is not available in the
+        # provided dataset") also contains these phrases. It only counts as "no information"
+        # when it doesn't cite anything.
+        cites_sources = re.search(r"\[\d+\]|【\d+", answer or "") is not None
+        if any(phrase in answer.lower() for phrase in INSUFFICIENT_PHRASES) and not cites_sources:
             return {
                 "status": "Insufficient Evidence",
                 "grounded": False,

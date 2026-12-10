@@ -445,3 +445,40 @@ def test_history_is_only_added_to_genuine_follow_ups():
     assert "library" in qt.transform_query("What about Sunday?", history)
     assert "library" in qt.transform_query("Is it open on holidays?", history)
     assert "library" in qt.transform_query("timings?", history)
+
+
+SAMPLE_CSV = __import__("pathlib").Path(__file__).resolve().parents[2] / "data" / "datasets" / "university_faq.csv"
+
+
+def _chunk(doc_id: str, text: str) -> DocumentChunk:
+    return DocumentChunk(chunk_id=f"{doc_id}_c1", document_id=doc_id, document_name="faq.csv",
+                         page_number=1, text=text, char_count=len(text))
+
+
+def test_spelling_correction_fixes_typos_but_not_out_of_dataset_words():
+    from app.ingestion import parse_dataset
+    from app.retrieval import BM25SearchEngine
+
+    chunks, _, _ = parse_dataset("d", SAMPLE_CSV, display_name="university_faq.csv")
+    bm = BM25SearchEngine()
+    bm.index_chunks(chunks)
+    assert bm.correct_spelling("wat is the attendnce requirment") == "wat is the attendance requirement"
+    for q in ["how much is the parking fee", "Who won the FIFA World Cup?", "Who is the CEO of Google?"]:
+        assert bm.correct_spelling(q) == q
+
+
+def test_partial_answer_with_citations_is_not_treated_as_a_refusal():
+    from app.models.schemas import Citation
+    from app.rag.answer_verifier import AnswerVerifier
+    from app.rag.relevance_gate import is_refusal_only
+
+    chunk = _chunk("doc_a", "Annual tuition for B.Tech programs is $6,200 per academic year.")
+    cit = Citation(citation_id=1, document_id="doc_a", document_name="faq.csv", page_number=1,
+                   snippet=chunk.text, similarity_score=0.7)
+    partial = "Tuition is $6,200 per year [1]. The parking fee is not available in the provided dataset."
+    result = AnswerVerifier().verify_answer("fee and parking", partial, [chunk], [cit])
+    assert result["grounded"] and result["status"] != "Insufficient Evidence"
+
+    refusal = "I could not find this information in the provided dataset."
+    assert is_refusal_only(refusal) and not is_refusal_only(partial)
+    assert AnswerVerifier().verify_answer("q", refusal, [chunk], [])["status"] == "Insufficient Evidence"
