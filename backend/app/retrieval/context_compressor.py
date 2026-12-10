@@ -44,7 +44,8 @@ class ContextCompressor:
                 bm25_score=chunk.bm25_score,
                 rrf_score=chunk.rrf_score,
                 rerank_score=chunk.rerank_score,
-                compressed_text=compressed_text
+                compressed_text=compressed_text,
+                row_data=chunk.row_data
             )
             compressed_list.append(compressed_chunk)
 

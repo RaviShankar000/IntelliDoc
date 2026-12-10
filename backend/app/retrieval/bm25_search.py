@@ -85,7 +85,8 @@ class BM25SearchEngine:
                 section_heading=original_chunk.section_heading,
                 char_count=original_chunk.char_count,
                 bm25_rank=rank,
-                bm25_score=round(score, 4)
+                bm25_score=round(score, 4),
+                row_data=original_chunk.row_data
             )
             matched_chunks.append(chunk_copy)
             rank += 1

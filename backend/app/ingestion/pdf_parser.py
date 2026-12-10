@@ -78,6 +78,8 @@ def parse_pdf(file_path: Path, max_pages: int = 50) -> ParsedDocument:
     for page_idx, page in enumerate(doc):
         page_num = page_idx + 1
         text = page.get_text("text") or ""
+        # Replace private-use font bullet glyphs (e.g. Wingdings \uf0b7 -> ▯) with clean bullet points
+        text = re.sub(r"[\ue000-\uf8ff]+", "•", text)
         headings = extract_headings_from_text(text)
         pages.append(ParsedPage(page_number=page_num, text=text.strip(), headings=headings))
         

@@ -28,6 +28,8 @@ class DocumentMetadata(BaseModel):
     indexed: bool = True
     chunking_strategy: ChunkingStrategy = ChunkingStrategy.FIXED_SIZE
     sample_document: bool = False
+    file_type: str = "pdf"
+    cleaning_stats: Optional[Dict[str, int]] = None
 
 class DocumentChunk(BaseModel):
     chunk_id: str
@@ -44,6 +46,7 @@ class DocumentChunk(BaseModel):
     rrf_score: Optional[float] = None
     rerank_score: Optional[float] = None
     compressed_text: Optional[str] = None
+    row_data: Optional[Dict[str, Any]] = None
 
 class Citation(BaseModel):
     citation_id: int
@@ -52,6 +55,9 @@ class Citation(BaseModel):
     page_number: int
     snippet: str
     confidence: Optional[str] = "High"
+    similarity_score: Optional[float] = None
+    rerank_score: Optional[float] = None
+    row_data: Optional[Dict[str, Any]] = None
 
 class RetrievalTraceStep(BaseModel):
     step_number: int
@@ -70,6 +76,7 @@ class TechnicalDetails(BaseModel):
     reranked_top_count: int = 0
     compressed_chunks_count: int = 0
     llm_model: str = ""
+    llm_provider: Optional[str] = None
     verification_status: str = "Supported"
     trace_steps: List[RetrievalTraceStep] = []
     execution_time_ms: float = 0.0
@@ -82,6 +89,9 @@ class ChatRequest(BaseModel):
     user_scoped: bool = False   # True when user explicitly named/selected a specific document
     top_k: int = 5
     conversation_id: Optional[str] = None
+    llm_provider: Optional[str] = None
+    llm_model: Optional[str] = None
+    chat_history: Optional[List[Dict[str, str]]] = None
 
 class ChatResponse(BaseModel):
     query: str

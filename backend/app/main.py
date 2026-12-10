@@ -11,6 +11,12 @@ async def lifespan(app: FastAPI):
     # Startup Lifespan logic
     print(f"[{settings.PROJECT_NAME}] Starting server...")
     routes_documents.rehydrate_documents_from_disk()
+    if not routes_documents.DOCUMENT_REGISTRY and os.getenv("AUTO_LOAD_SAMPLE_DATASET", "true").lower() == "true":
+        try:
+            routes_documents.load_sample_dataset()
+            print("[Startup] Auto-loaded default University FAQ dataset.")
+        except Exception as e:
+            print(f"[Startup] Sample dataset auto-load skipped: {e}")
     cleanup_manager.start_worker()
     yield
     # Shutdown Lifespan logic
@@ -89,8 +95,23 @@ def health_check():
     return {
         "status": "healthy",
         "vector_store": "ChromaDB Connected",
+        "llm_provider": settings.LLM_PROVIDER,
+        "groq_model": settings.GROQ_MODEL,
         "openrouter_model": settings.OPENROUTER_MODEL,
         "embedding_model": settings.EMBEDDING_MODEL
+    }
+
+@app.get("/api/llm/models")
+def list_llm_models():
+    from app.llm import AVAILABLE_LLM_OPTIONS
+    return {
+        "models": AVAILABLE_LLM_OPTIONS,
+        "configured": {
+            "groq": bool(settings.GROQ_API_KEY.strip()),
+            "openrouter": bool(settings.OPENROUTER_API_KEY.strip()),
+            "huggingface": bool(settings.HF_API_KEY.strip()),
+            "ollama": True,
+        }
     }
 
 if __name__ == "__main__":

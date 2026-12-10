@@ -1,4 +1,5 @@
 import os
+import json
 import math
 import threading
 from pathlib import Path
@@ -97,7 +98,8 @@ class VectorStore:
                         "document_name": c.document_name,
                         "page_number": c.page_number,
                         "section_heading": c.section_heading or "",
-                        "char_count": c.char_count
+                        "char_count": c.char_count,
+                        "row_data_json": json.dumps(c.row_data) if c.row_data else ""
                     }
                     for c in batch_chunks
                 ]
@@ -142,6 +144,13 @@ class VectorStore:
         for rank_idx, (cid, text, meta, dist) in enumerate(zip(ids, documents, metadatas, distances)):
             # Convert cosine distance to cosine similarity score
             score = round(1.0 - float(dist), 4)
+            row_data = None
+            raw_row_json = meta.get("row_data_json")
+            if raw_row_json:
+                try:
+                    row_data = json.loads(raw_row_json)
+                except Exception:
+                    row_data = None
             chunk = DocumentChunk(
                 chunk_id=cid,
                 document_id=meta["document_id"],
@@ -151,7 +160,8 @@ class VectorStore:
                 section_heading=meta.get("section_heading") or None,
                 char_count=int(meta.get("char_count", len(text))),
                 vector_rank=rank_idx + 1,
-                vector_score=score
+                vector_score=score,
+                row_data=row_data
             )
             matched_chunks.append(chunk)
 
