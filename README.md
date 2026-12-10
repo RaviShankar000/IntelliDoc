@@ -1,134 +1,882 @@
 # IntelliDoc — Agentic AI Document Research Assistant
 
-[![Python Version](https://img.shields.io/badge/python-3.9+-blue.svg)](https://www.python.org/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.100+-009688.svg)](https://fastapi.tiangolo.com/)
-[![React](https://img.shields.io/badge/React-18+-61DAFB.svg)](https://reactjs.org/)
-[![LangChain](https://img.shields.io/badge/LangChain-Enabled-green.svg)](https://www.langchain.com/)
-[![LangGraph](https://img.shields.io/badge/LangGraph-Agentic-purple.svg)](https://langchain-ai.github.io/langgraph/)
+[![Python](https://img.shields.io/badge/Python-3.9.6-blue.svg)](https://www.python.org/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.128.8-009688.svg)](https://fastapi.tiangolo.com/)
+[![React](https://img.shields.io/badge/React-19.2.8-61DAFB.svg)](https://reactjs.org/)
+[![ChromaDB](https://img.shields.io/badge/ChromaDB-1.5.9-orange.svg)](https://www.trychroma.com/)
+[![sentence-transformers](https://img.shields.io/badge/sentence--transformers-5.1.2-yellow.svg)](https://www.sbert.net/)
+[![Deploy: Railway](https://img.shields.io/badge/Backend-Railway-blueviolet.svg)](https://railway.app/)
+[![Deploy: Vercel](https://img.shields.io/badge/Frontend-Vercel-black.svg)](https://vercel.com/)
 
-**IntelliDoc** is a production-grade, full-stack **Agentic RAG (Retrieval-Augmented Generation)** system designed for deep research, factual document extraction, and multi-step reasoning across complex multi-page PDF documents (annual reports, technical manuals, financial statements, research papers).
-
-Unlike naive PDF chatbots that blindly embed text and feed noisy chunks to an LLM, IntelliDoc implements a multi-stage **Advanced RAG** pipeline alongside **LangGraph Agentic Workflows**, **Hybrid RRF Search**, **Cross-Encoder Reranking**, **Contextual Compression**, **PageIndex-Style Structure Navigation**, and safe **RLM-Style Large Context Exploration**.
+> **Live Demo:** [https://intellidoc-rag.vercel.app](https://intellidoc-rag.vercel.app)  
+> **Backend API:** [https://intellidoc-backend-production.up.railway.app](https://intellidoc-backend-production.up.railway.app)  
+> **API Docs:** [https://intellidoc-backend-production.up.railway.app/docs](https://intellidoc-backend-production.up.railway.app/docs)
 
 ---
 
-## Technical Highlights & Architecture
+**IntelliDoc** is a production-deployed, full-stack **Agentic RAG (Retrieval-Augmented Generation)** system for deep research, factual document extraction, and multi-step reasoning over PDF documents. It is built entirely from scratch without LangChain or the LangGraph library — every component (hybrid retrieval, RRF fusion, cross-encoder reranking, relevance gate, agentic orchestration, grounding verifier) is a custom Python implementation.
 
-```mermaid
-flowchart TD
-    U[User / Technical Interviewer] --> F[React + Vite Frontend]
-    F --> B[FastAPI Backend REST & SSE Streaming]
-    
-    subgraph Controller [LangGraph State Controller]
-        B --> G{Selected Strategy Mode}
-        G -->|Basic RAG| BR[Direct Vector Search -> LLM]
-        G -->|Advanced RAG| AR[Query Transform -> Hybrid RRF -> Reranker -> Compressor -> LLM -> Verifier]
-        G -->|Agentic RAG| LG[LangGraph Loop: Query Analysis -> Sub-Queries -> Tool Loop -> Rerank -> Verify]
-        G -->|Structure-Aware| PA[PageIndex TOC/Heading Parser -> Node Navigation -> Targeted Chunk LLM]
-        G -->|RLM Mode| RLM[Sandboxed Root LLM -> Context Inspection Tools -> Sub-LLM -> Synthesis]
-    end
+---
 
-    subgraph Hybrid Retrieval Pipeline [Dual Engine]
-        AR --> V[ChromaDB Vector Store]
-        AR --> BM[BM25 Keyword Engine]
-        V --> RRF[Reciprocal Rank Fusion RRF]
-        BM --> RRF
-        RRF --> RERANK[Cross-Encoder Reranker]
-        RERANK --> COMPRESS[Sentence Context Compressor]
-    end
+## Table of Contents
 
-    COMPRESS --> LLM[OpenRouter API / Grounded Fallback]
-    LLM --> VER[Source Grounding Verifier]
-    VER --> OUT[Final Answer + Source Citations + Execution Trace]
-    OUT --> F
+1. [Project Overview](#1-project-overview)
+2. [Technology Stack](#2-technology-stack)
+3. [System Architecture](#3-system-architecture)
+4. [Retrieval Modes](#4-retrieval-modes)
+5. [Document Ingestion Pipeline](#5-document-ingestion-pipeline)
+6. [Hybrid Retrieval Pipeline](#6-hybrid-retrieval-pipeline)
+7. [Cross-Encoder Reranking](#7-cross-encoder-reranking)
+8. [Relevance Gate & Grounding System](#8-relevance-gate--grounding-system)
+9. [Agentic RAG Workflow](#9-agentic-rag-workflow)
+10. [LLM & Answer Generation](#10-llm--answer-generation)
+11. [Citation System](#11-citation-system)
+12. [Document Scoping & Filtering](#12-document-scoping--filtering)
+13. [Document Lifecycle & Cleanup](#13-document-lifecycle--cleanup)
+14. [API Endpoints](#14-api-endpoints)
+15. [Benchmark Results](#15-benchmark-results)
+16. [Project Structure](#16-project-structure)
+17. [Installation & Local Setup](#17-installation--local-setup)
+18. [Environment Variables](#18-environment-variables)
+19. [Running Tests](#19-running-tests)
+20. [Deployment](#20-deployment)
+21. [Configuration Reference](#21-configuration-reference)
+22. [Known Limitations](#22-known-limitations)
+
+---
+
+## 1. Project Overview
+
+IntelliDoc solves a fundamental problem with naive RAG systems: **top-K retrieval ≠ relevant evidence**. Most chatbot systems retrieve the top-K closest vectors and blindly send them to an LLM, causing hallucinations, cross-document contamination, and irrelevant answers.
+
+IntelliDoc addresses this with:
+
+- **Hybrid retrieval** — dense semantic search (ChromaDB) + sparse keyword search (BM25Okapi) fused via Reciprocal Rank Fusion
+- **Neural reranking** — cross-encoder model re-scores each (query, chunk) pair jointly
+- **Calibrated relevance gate** — cross-encoder competes each candidate against a fixed irrelevant control passage; only chunks that beat the control by a calibrated margin are accepted
+- **Two-stage grounding verification** — pre-LLM gate + post-generation claim verifier that checks for cross-document contamination and numeric discrepancies
+- **Agentic orchestration** — 7-node custom Python workflow that decomposes complex queries, iteratively retrieves evidence, and verifies answers
+- **5 retrieval strategies** — selectable per query: Basic RAG, Advanced RAG, Agentic RAG, Structure-Aware, RLM
+
+---
+
+## 2. Technology Stack
+
+### Backend
+
+| Component | Technology | Exact Version |
+|---|---|---|
+| Language | Python | 3.9.6 |
+| Web Framework | FastAPI | 0.128.8 |
+| ASGI Server | uvicorn[standard] | ≥0.22.0 |
+| Data Validation | pydantic | 2.13.4 |
+| PDF Parsing | PyMuPDF (`fitz`) | 1.26.5 |
+| Vector Database | ChromaDB (PersistentClient, HNSW cosine) | 1.5.9 |
+| Embedding Library | sentence-transformers | 5.1.2 |
+| Embedding Model | `all-MiniLM-L6-v2` (384-dim, CPU) | HuggingFace Hub |
+| ML Framework | PyTorch | 2.8.0 |
+| BM25 Engine | rank-bm25 (`BM25Okapi`) | 0.2.2 |
+| Cross-Encoder | `cross-encoder/ms-marco-MiniLM-L-6-v2` | HuggingFace Hub |
+| LLM Gateway | OpenRouter API | REST |
+| Default LLM | `anthropic/claude-3.5-sonnet` | via OpenRouter |
+| HTTP Client | httpx | 0.28.1 |
+| Environment | python-dotenv | ≥1.0.0 |
+| Testing | pytest | ≥7.4.0 |
+
+### Frontend
+
+| Component | Technology | Exact Version |
+|---|---|---|
+| UI Framework | React | 19.2.8 |
+| Build Tool | Vite | 8.2.2 |
+| Styling | TailwindCSS | 4.3.3 |
+| Icons | lucide-react | ^1.35.0 |
+| CSS Utilities | clsx, tailwind-merge | ^2.1.1, ^3.6.0 |
+
+### Infrastructure
+
+| Service | Platform |
+|---|---|
+| Backend hosting | Railway (Nixpacks build, `uvicorn` start command) |
+| Frontend hosting | Vercel |
+| Persistent vector storage | Railway Volume (ChromaDB on disk) |
+
+### What is NOT used (clarification)
+
+| Claim | Reality |
+|---|---|
+| LangGraph (package) | **Not installed.** The agentic workflow is a custom Python implementation using `TypedDict` state and class methods — it follows the LangGraph *pattern* but does not use the `langgraph` library. |
+| LangChain | **Not used at all.** Zero `from langchain` or `import langchain` imports anywhere in the codebase. |
+| Docker | **Not used.** Railway uses Nixpacks to build directly from `requirements.txt`. |
+
+---
+
+## 3. System Architecture
+
+```
+┌──────────────────────────────────────────────────────────────────┐
+│                    UPLOAD TIME (Ingestion)                        │
+│                                                                    │
+│  PDF File                                                          │
+│    │                                                               │
+│    ▼ PyMuPDF (fitz.open → get_text("text"))                       │
+│  ParsedDocument  [pages: page_number, text, headings]             │
+│    │                                                               │
+│    ▼ DocumentChunker (section-aware recursive, 600 chars/100 ovlp)│
+│  List[DocumentChunk]  [chunk_id, document_id, page_number, text,  │
+│                         section_heading, char_count]               │
+│    │                                                               │
+│    ├──▶ VectorStore.add_chunks()                                   │
+│    │      LocalEmbedder: all-MiniLM-L6-v2, CPU, 2 threads         │
+│    │      embed_batch=16, upsert_batch=50                          │
+│    │      ChromaDB collection "intellidoc_chunks" (cosine HNSW)   │
+│    │                                                               │
+│    └──▶ BM25SearchEngine.index_chunks()                            │
+│           BM25Okapi(rank-bm25) — in-memory, rebuilt per upload    │
+└──────────────────────────────────────────────────────────────────┘
+
+┌──────────────────────────────────────────────────────────────────┐
+│                      QUERY TIME (Advanced RAG)                    │
+│                                                                    │
+│  POST /api/chat                                                    │
+│    │                                                               │
+│    ▼ resolve_document_filter()  [detect explicit doc names]       │
+│    ▼ QueryTransformer.transform_query()  [rewrite short queries]  │
+│    │                                                               │
+│    ├──▶ VectorStore.search(top_k=20)  [cosine similarity]         │
+│    ├──▶ BM25SearchEngine.search(top_k=20)  [BM25Okapi]           │
+│    │                                                               │
+│    ▼ reciprocal_rank_fusion(k=60, top_k=25)                       │
+│      score = 1/(60+rank_vec) + 1/(60+rank_bm25)                   │
+│                                                                    │
+│    ▼ Reranker.rerank()                                             │
+│      CrossEncoder: cross-encoder/ms-marco-MiniLM-L-6-v2          │
+│      Pairs: [query, chunk.text]  →  CE score                       │
+│      Section heading bonus: +3.5 for matching intent              │
+│      Output: top_k=5 (request.top_k)                              │
+│                                                                    │
+│    ▼ select_relevant_evidence()  [Relevance Gate]                  │
+│      Control passage CE baseline                                   │
+│      4-rule acceptance: CE≥0.0 | user_scoped | entity_kw | gap≥4.7│
+│      Rejected chunks → insufficient_answer() → no LLM call        │
+│                                                                    │
+│    ▼ ContextCompressor.compress_chunks()                           │
+│      Sentence-level keyword filtering                              │
+│                                                                    │
+│    ▼ OpenRouterLLMClient.generate_answer()                         │
+│      Claude 3.5 Sonnet | temp=0.1 | max_tokens=1000               │
+│      System: 6-rule strict grounding, [N]-style citations         │
+│                                                                    │
+│    ▼ AnswerVerifier.verify_answer()                                │
+│      Contamination check + insufficient phrase check               │
+│      + numeric discrepancy check                                   │
+│                                                                    │
+│    ▼ ChatResponse (answer, citations, technical_details, trace)   │
+└──────────────────────────────────────────────────────────────────┘
 ```
 
 ---
 
-## 5 Retrieval Strategies Demystified
+## 4. Retrieval Modes
 
-### 1. Basic RAG (Naive Vector Search)
-- **Pipeline**: User Query $\rightarrow$ Dense Vector Similarity Search (ChromaDB) $\rightarrow$ LLM $\rightarrow$ Answer.
-- **Use Case**: Simple factual lookup across uniform text paragraphs.
+IntelliDoc supports 5 retrieval strategies selectable per query via `retrieval_mode`:
 
-### 2. Advanced RAG (Production Hybrid Search)
-- **Pipeline**: Query Transformation $\rightarrow$ Dense Vector + Sparse BM25 Keyword Search $\rightarrow$ Reciprocal Rank Fusion (RRF) $\rightarrow$ Cross-Encoder Reranking $\rightarrow$ Contextual Sentence Compression $\rightarrow$ LLM $\rightarrow$ Claim Verification.
-- **Why it wins**: Resolves exact term lookups (e.g. error codes like `ERR-404-AUTH` or financial numbers) using BM25 while retaining semantic meaning via ChromaDB vectors.
+### Mode 1: Basic RAG (`basic_rag`)
+**Pipeline:** Vector search (top-20) → cross-encoder reranking → relevance gate → LLM → verifier
 
-### 3. Agentic RAG (LangGraph Stateful Orchestration)
-
-```mermaid
-flowchart TD
-    START([User Query]) --> AQ[Analyze Query Complexity]
-    AQ -->|Complex / Multi-part| DQ[Decompose into Sub-queries]
-    AQ -->|Single-part| RR[Retrieve & Rerank Evidence]
-    DQ --> RR
-    RR --> SC{Sufficient Context?}
-    SC -->|No & Iterations < Max| DQ
-    SC -->|Yes| CC[Contextual Compression]
-    CC --> GA[Synthesize Answer with Citations]
-    GA --> VA{Verify Claims}
-    VA -->|Passed| END([Return Answer + Citations])
-```
-
-- **LangGraph Nodes**:
-  - `analyze_query`: Identifies multi-part/comparative questions (e.g. "Compare Q1 and Q3 revenue and reasons").
-  - `decompose_query`: Breaks query into targeted sub-questions.
-  - `retrieve_and_rerank`: Runs hybrid retrieval per sub-query.
-  - `check_sufficiency`: Evaluates if retrieved evidence covers all sub-questions.
-  - `generate_answer`: Synthesizes unified response with inline bracketed citations `[1]`, `[2]`.
-  - `verify_answer`: Validates claim grounding against source chunks.
-
-### 4. PageIndex-Style Structure-Aware Retrieval
-
-```mermaid
-flowchart LR
-    PDF[PDF File] --> TOC[Extract Headings / TOC Tree]
-    TOC --> NAV[Navigate Hierarchy: Document -> Section -> Page Node]
-    NAV --> SCOPE[Targeted Chunk Retrieval]
-    SCOPE --> LLM[LLM Response]
-```
-
-- Build a hierarchical section tree (`Document` $\rightarrow$ `Executive Summary` $\rightarrow$ `Financial Breakdown`).
-- Navigates directly to the target section node before reading chunks, preventing irrelevant page bleed in long structured manuals.
-
-### 5. RLM-Style Large Context Exploration Mode
-
-```mermaid
-flowchart TD
-    Q[User Question] --> RLLM[Root LLM Controller]
-    RLLM --> TOOL1[call search_context]
-    RLLM --> TOOL2[call slice_pages]
-    TOOL1 --> SANDBOX[Sandboxed Context Inspection Window]
-    TOOL2 --> SANDBOX
-    SANDBOX --> SLLM[Sub-LLM / Synthesis]
-    SLLM --> ANS[Final Response]
-```
-
-- **Concept**: Instead of blindly stuffing hundreds of thousands of tokens into a context window, the model actively inspects, slices, and searches an external context sandbox using tool calls (`search_context`, `slice_pages`).
+Naive vector similarity search followed by reranking and grounding. No BM25, no RRF. Good baseline for simple factual questions.
 
 ---
 
-## Technology Stack & Core Responsibilities
+### Mode 2: Advanced RAG (`advanced_rag`) — Default
+**Pipeline:** Query transform → Vector (top-20) + BM25 (top-20) → RRF (k=60, top-25) → cross-encoder reranking → relevance gate → context compression → LLM → grounding verifier
 
-| Layer | Technology | Role & Key Responsibilities |
-| :--- | :--- | :--- |
-| **Frontend** | React, Vite, Tailwind CSS, Lucide Icons | Responsive UI with real-time progress, live execution trace right panel, citation modals, and comparative testing lab. |
-| **Backend** | Python 3.9+, FastAPI, Uvicorn, Pydantic | REST & SSE Streaming API endpoints, PDF ingestion pipeline, modular RAG & agent orchestration. |
-| **AI Framework** | LangChain & LangGraph | Reusable document loaders, text splitters, prompt templates, and stateful agent graph execution (`StateGraph`). |
-| **LLM Gateway** | OpenRouter API | Configurable LLM gateway (`anthropic/claude-3.5-sonnet`, `meta-llama/llama-3.3-70b-instruct`) with zero hardcoded keys. Includes offline grounded fallback. |
-| **Vector DB** | ChromaDB | Persistent local vector store with HNSW cosine index storing embeddings + document metadata. |
-| **Keyword Search**| Rank-BM25 | BM25Okapi sparse retriever for exact term, acronym, and numeric code lookups. |
-| **Rank Fusion** | Reciprocal Rank Fusion (RRF) | Merges dense vector ranks and sparse BM25 ranks: $RRF(d) = \sum \frac{1}{60 + rank(d)}$. |
-| **Reranking** | Cross-Encoder Scorer | Joint $(Query, Chunk)$ relevance scoring using cross-encoder models. |
-| **PDF Processing** | PyMuPDF (`fitz`) | High-speed layout-aware PDF text, page number, and heading hierarchy extraction. |
+The full 8-stage production pipeline. Combines dense semantic matching with sparse exact-term matching, then reranks, filters, and verifies before generating any answer.
+
+**Key advantage:** BM25 catches exact token matches (error codes like `ERR-404-AUTH`, financial figures like `$150 million`, technical identifiers) that pure vector search can miss.
 
 ---
 
-## Installation & Setup Guide
+### Mode 3: Agentic RAG (`agentic_rag`)
+**Pipeline:** Custom 7-node Python workflow with iterative retrieval up to 3 iterations
 
-### 1. Clone & Prerequisites
-Ensure Python 3.9+ and Node.js v18+ are installed.
+See [Section 9](#9-agentic-rag-workflow) for full details.
+
+---
+
+### Mode 4: Structure-Aware (`structure_aware`)
+**Pipeline:** PDF heading tree construction → section node navigation → targeted chunk retrieval → LLM
+
+Builds a hierarchical section tree from the document's heading structure. Navigates directly to the relevant section node before reading chunks, preventing irrelevant page bleed in long structured documents.
+
+Implemented in: `app/pageindex/structure_retriever.py` (`StructureAwareRetriever`)
+
+---
+
+### Mode 5: RLM Mode (`rlm_mode`)
+**Pipeline:** Active context exploration via sandboxed tool-call simulation
+
+The RLM (Retrieval Language Model) explorer implements tool-call-style context inspection where the system selects and inspects targeted context windows via `search_context` and `slice_pages` simulation.
+
+Implemented in: `app/rlm/context_explorer.py` (`RLMContextExplorer`)
+
+---
+
+## 5. Document Ingestion Pipeline
+
+### PDF Parsing — `app/ingestion/pdf_parser.py`
+
+```python
+from app.ingestion.pdf_parser import parse_pdf
+parsed = parse_pdf(Path("document.pdf"), max_pages=50)
+```
+
+- Library: **PyMuPDF** (`fitz`) v1.26.5
+- Method: `page.get_text("text")` — plain text extraction, page by page
+- Page limit: **50 pages maximum** per document (hard limit, raises `ValueError` if exceeded)
+- Returns: `ParsedDocument` with a list of `ParsedPage(page_number, text, headings)`
+
+**Heading detection** (`extract_headings_from_text()`):
+- Standard section headings: 40 recognized headings (experience, education, skills, projects, certifications, etc.) matched case-insensitively
+- Regex pattern 1: numbered sections — `^\d+(\.\d+)*\s+[A-Za-z0-9\s]+$` (e.g. `1.1 Overview`)
+- Regex pattern 2: SECTION/CHAPTER markers — `^(SECTION|CHAPTER|MODULE|PART)\s+\d+.*$`
+- Regex pattern 3: ALL CAPS lines 3–80 characters
+
+---
+
+### Chunking — `app/ingestion/chunker.py`
+
+**Class:** `DocumentChunker(chunk_size=600, chunk_overlap=100)`
+
+| Parameter | Production Value | Test Value |
+|---|---|---|
+| chunk_size | **600 characters** | 300 characters |
+| chunk_overlap | **100 characters** | 50 characters |
+| Unit | **Characters** (not tokens) | Characters |
+
+**Strategy: `FIXED_SIZE` (default)**
+
+The primary chunking strategy is section-aware and recursive:
+
+1. Groups page text into section blocks using detected headings
+2. If a section fits within `chunk_size` → single chunk (preserves coherence)
+3. If a section is larger → splits at paragraph boundaries (`\n\n`), then sentence boundaries (`[.!?]\s+`)
+4. Each chunk is prefixed with `[SECTION_HEADING]\n` to preserve context
+5. Each chunk retains exact `page_number` and `section_heading` metadata
+
+**Strategy: `STRUCTURE_AWARE`**  
+Splits strictly on section heading boundaries. Falls back to `FIXED_SIZE` if no chunks are produced.
+
+**Strategy: `SEMANTIC`**  
+Implemented as an alias to `STRUCTURE_AWARE` in the current codebase.
+
+**Chunk ID format:** `{document_id}_p{page_number}_c{chunk_index}`
+
+---
+
+## 6. Hybrid Retrieval Pipeline
+
+### Vector Search — `app/retrieval/vector_store.py`
+
+**Class:** `VectorStore` → `LocalEmbedder` + `chromadb.PersistentClient`
+
+| Parameter | Value |
+|---|---|
+| Collection name | `intellidoc_chunks` |
+| Index type | HNSW (ChromaDB default) |
+| Distance metric | Cosine |
+| Score formula | `score = 1.0 - cosine_distance` |
+| Embedding model | `all-MiniLM-L6-v2` |
+| Embedding dimension | **384** |
+| Device | **CPU** (explicitly `device="cpu"`) |
+| PyTorch threads | **2** (`torch.set_num_threads(2)`) |
+| Embed batch size | **16** per call |
+| Upsert batch size | **50** per ChromaDB transaction |
+| Top-K (Advanced RAG) | **20** |
+| Top-K (Agentic RAG) | **15 per sub-query** |
+
+Metadata stored per chunk in ChromaDB:
+```python
+{
+    "document_id": str,
+    "document_name": str,
+    "page_number": int,
+    "section_heading": str,
+    "char_count": int
+}
+```
+
+**Fallback embedder:** If `sentence-transformers` fails to load, a deterministic 384-dim hash bag-of-words embedder activates to ensure the server stays online.
+
+**Thread safety:** A module-level `threading.Lock()` (`_INDEX_LOCK`) serializes all index write operations.
+
+---
+
+### BM25 Search — `app/retrieval/bm25_search.py`
+
+**Class:** `BM25SearchEngine` wrapping `rank_bm25.BM25Okapi`
+
+| Parameter | Value |
+|---|---|
+| Package | rank-bm25 0.2.2 |
+| Class | `BM25Okapi` |
+| Tokenization | `re.findall(r'[a-zA-Z0-9\-]+', text.lower())` |
+| Stopwords filtered | 37 custom domain stopwords |
+| Minimum token length | 2 characters (`len(t) > 1`) |
+| BM25 parameters (k1, b) | BM25Okapi defaults (not overridden) |
+| Storage | **In-memory only** — rebuilt on each server startup |
+| Top-K | **20** |
+
+**Document filtering:** Before scoring, only chunks whose `document_id` is in the requested scope are considered.
+
+---
+
+### Reciprocal Rank Fusion — `app/retrieval/hybrid_rrf.py`
+
+**Function:** `reciprocal_rank_fusion(vector_results, bm25_results, k=60, top_k=25)`
+
+```
+RRF_score(chunk) = 1/(60 + rank_vector) + 1/(60 + rank_bm25)
+```
+
+| Parameter | Value |
+|---|---|
+| k constant | **60** |
+| Vector input | top-20 ranked chunks (1-indexed) |
+| BM25 input | top-20 ranked chunks (1-indexed) |
+| Output | top-**25** deduplicated chunks sorted by RRF score |
+
+**Deduplication:** Double deduplication by:
+1. Stable key: `(document_id, page_number, chunk_id)`
+2. Normalized text hash: `f"{document_name}_p{page_number}_{hash(normalized_text)}"`
+
+**Document scope enforcement:** Hard `assert` statements verify no out-of-scope chunks enter or leave RRF — raises `AssertionError` on violation.
+
+---
+
+## 7. Cross-Encoder Reranking
+
+**Class:** `Reranker` in `app/reranking/reranker.py`
+
+| Parameter | Value |
+|---|---|
+| Model | `cross-encoder/ms-marco-MiniLM-L-6-v2` |
+| Library | `sentence_transformers.CrossEncoder` |
+| Input | `[query, chunk.text]` pairs |
+| Candidates in | Up to **25** (RRF output) |
+| Candidates out | `top_k` from request (default **5**) |
+| Section heading bonus | **+3.5** added to CE score when section heading matches query intent |
+
+**Section intent categories and boost:**
+- `projects`: project, academic project, personal project, system, built
+- `technical skills`: skill, language, programming, technology, stack, tools, database, framework
+- `education`: education, college, university, degree, qualification, cgpa, b.tech, academic
+- `experience`: experience, internship, work, employment, company, role
+- `certifications`: certification, certificate, course, training
+
+**Fallback reranker:** If `CrossEncoder` fails to load, a term-density + exact-phrase match scorer activates using the formula:
+```
+score = rrf_score × 0.3 + term_density × 0.4 + exact_phrase_bonus × 0.1 + heading_bonus
+```
+
+**Deduplication inside reranker:** Before scoring, candidates are deduplicated by stable key + normalized text hash.
+
+---
+
+## 8. Relevance Gate & Grounding System
+
+This is IntelliDoc's most distinctive feature — a **two-stage grounding system** implemented entirely from scratch.
+
+### Stage 1: Pre-LLM Relevance Gate — `app/rag/relevance_gate.py`
+
+**Key insight:** Retrieved ≠ Relevant. The top-K vector results are not necessarily related to the query.
+
+**Mechanism:** A fixed irrelevant **control passage** is always scored by the cross-encoder alongside the retrieved candidates:
+
+```
+Control: "This unrelated control passage discusses baking sourdough bread,
+           tomato gardening, and bicycle repair. It does not answer the user question."
+```
+
+Each candidate chunk must satisfy at least one of four acceptance rules:
+
+| Rule | Condition | Purpose |
+|---|---|---|
+| 1 | `CE_score ≥ 0.0` | CE clearly positive — strongly relevant |
+| 2 | `user_scoped = True` | User explicitly named this document — relax gate |
+| 3 | Single entity keyword match + `CE ≥ -8.0` or `gap ≥ 3.0` | Technical entity queries (LangGraph, FastAPI, etc.) |
+| 4 | `CE_control_gap ≥ 4.7` AND `cosine_sim ≥ 0.38` | Beats control by significant margin with strong embedding |
+
+**Calibrated thresholds** (documented with actual measurement examples in source):
+
+| Constant | Value | Source Line |
+|---|---|---|
+| `CE_ABSOLUTE_ACCEPT` | `0.0` | `relevance_gate.py:L34` |
+| `COSINE_STRONG` | `0.38` | `relevance_gate.py:L36` |
+| `CE_CONTROL_GAP` | `4.7` | `relevance_gate.py:L38` |
+| `COSINE_SCOPED` | `0.20` | `relevance_gate.py:L37` |
+
+If **all** chunks fail the gate → `insufficient_answer(query)` is returned immediately. **No LLM call is made.**
+
+---
+
+### Stage 2: Post-Generation Answer Verifier — `app/rag/answer_verifier.py`
+
+**Class:** `AnswerVerifier.verify_answer()`
+
+Runs after the LLM generates its answer. Checks in order:
+
+| Check | Trigger | Status | grounded |
+|---|---|---|---|
+| Cross-document chunk contamination | Any retrieved chunk belongs to unrequested document | `"Contaminated Evidence Rejected"` | False |
+| Citation contamination | Any citation points to unrequested document | `"Contaminated Citation Rejected"` | False |
+| Insufficient evidence phrases | 10 refusal patterns in answer text | `"Insufficient Evidence"` | False |
+| No chunks available | `len(retrieved_chunks) == 0` | `"Ungrounded (No Chunks)"` | False |
+| Numeric discrepancy | Numbers in answer not found in corpus | `"Partially Supported (Numeric Discrepancy)"` | True |
+| All checks pass | — | `"Fully Supported"` | True |
+
+**When `grounded=False` + "Contaminated" status:**  
+The generated answer is **replaced** with `insufficient_answer()` and all citations are cleared — the potentially hallucinated response is never shown to the user.
+
+---
+
+### Measured Grounding Performance
+
+From benchmark run (2026-09-17, `benchmark_intellidoc.py`):
+
+| Metric | Result |
+|---|---|
+| Grounding verifier accuracy | **7/7 = 100%** on programmatic test cases |
+| Off-topic query rejection rate | **5/5 = 100%** on tested unsupported queries |
+
+---
+
+## 9. Agentic RAG Workflow
+
+**File:** `app/agents/langgraph_rag.py`  
+**Class:** `AgenticRAGGraph`
+
+> **Important:** This is a **custom Python implementation** inspired by LangGraph patterns. The `langgraph` package is not installed or used. State management uses Python's `TypedDict`.
+
+### State Schema (`AgentState`)
+
+```python
+class AgentState(TypedDict):
+    user_query: str          # Original user question
+    transformed_query: str   # Rewritten query
+    sub_queries: List[str]   # Decomposed sub-questions
+    retrieved_chunks: List[DocumentChunk]
+    reranked_chunks: List[DocumentChunk]
+    compressed_context: List[DocumentChunk]
+    answer: str
+    citations: List[Citation]
+    verification_status: str
+    iteration_count: int
+    max_iterations: int      # Fixed at 3
+    is_complex: bool
+    trace_steps: List[RetrievalTraceStep]
+    document_ids: Optional[List[str]]
+```
+
+### Workflow Nodes
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                    AgenticRAGGraph.run()                         │
+│                                                                   │
+│  Initial State                                                    │
+│       │                                                           │
+│       ▼ Node 1: _node_analyze_query()                            │
+│       Detects complexity by keywords: "compare", "difference",   │
+│       "between", "reasons for", "multi-year", "q1 and q3"        │
+│       or len(query.split()) > 10                                  │
+│       Sets is_complex = True/False                               │
+│       │                                                           │
+│       ├─── [if is_complex] ──▶ Node 2: _node_decompose_query()   │
+│       │    Splits on "and/versus/compare" regex                   │
+│       │    Produces targeted sub-queries                          │
+│       │    Fallback: [query, "Main reasons and background for q"] │
+│       │                                                           │
+│       ▼ ITERATION LOOP (max 3 iterations)                        │
+│       │                                                           │
+│       ▼ Node 3: _node_retrieve_and_rerank()                      │
+│       For each sub-query:                                         │
+│         VectorStore.search(top_k=15)                              │
+│         BM25SearchEngine.search(top_k=15)                         │
+│         reciprocal_rank_fusion(top_k=15)                          │
+│       Combined pool → Reranker.rerank(top_k=6)                   │
+│       Threshold: CE < -4.5 → mark irrelevant (if not scoped)     │
+│       │                                                           │
+│       ▼ Node 4: _node_check_context()                            │
+│       sufficient = top_rerank_score > 0.4 OR len(reranked) >= 3  │
+│       If not sufficient and iter < max → re-retrieve (next iter)  │
+│       If sufficient or max iter reached → exit loop               │
+│       │                                                           │
+│       ▼ Node 5: _node_compress_context()                         │
+│       ContextCompressor.compress_chunks()                         │
+│       Sentence-level keyword filtering                            │
+│       │                                                           │
+│       ▼ Node 6: _node_generate_answer()                          │
+│       OpenRouterLLMClient.generate_answer()                       │
+│       Agentic system prompt: "integrate evidence across sources"  │
+│       │                                                           │
+│       ▼ Node 7: _node_verify_answer()                            │
+│       AnswerVerifier.verify_answer()                              │
+│       Clears citations if contaminated                            │
+│       │                                                           │
+│       ▼ ChatResponse (retrieval_mode=AGENTIC_RAG)                │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+| Node | Method | Lines |
+|---|---|---|
+| 1 | `_node_analyze_query` | L133–145 |
+| 2 | `_node_decompose_query` (conditional) | L147–169 |
+| 3 | `_node_retrieve_and_rerank` | L171–219 |
+| 4 | `_node_check_context` | L221–234 |
+| 5 | `_node_compress_context` | L236–248 |
+| 6 | `_node_generate_answer` | L250–268 |
+| 7 | `_node_verify_answer` | L270–294 |
+
+---
+
+## 10. LLM & Answer Generation
+
+**File:** `app/llm/openrouter_client.py`  
+**Class:** `OpenRouterLLMClient`
+
+| Parameter | Value |
+|---|---|
+| Provider | OpenRouter (`https://openrouter.ai/api/v1`) |
+| Default model | `anthropic/claude-3.5-sonnet` |
+| API style | OpenAI-compatible `/chat/completions` POST |
+| Temperature | **0.1** (near-deterministic) |
+| Max tokens | **1000** |
+| HTTP timeout | **30 seconds** |
+| Configurable via | `OPENROUTER_MODEL` env var |
+
+### System Prompt (6 rules)
+
+1. Answer ONLY from the provided document context
+2. If context doesn't contain the answer → respond with exact refusal phrase
+3. If context is about a completely different topic → refuse to answer
+4. Do NOT invent, extrapolate, infer, or assume any fact not in context
+5. Cite every fact with bracketed source notation `[1]`, `[2]`
+6. Never answer from memory
+
+### Context Block Format
+
+```
+Source [1] AI_NATIVE_MENTOR.pdf — Page 3:
+"""
+[TECHNICAL SKILLS]
+Python, Java, C++, React, FastAPI...
+"""
+
+Source [2] Acme_Corp_2025_Annual_Report.pdf — Page 2:
+"""
+[Q3 FINANCIALS]
+Q3 2025 revenue was $150 million...
+"""
+```
+
+### User Prompt Format
+
+```
+USER QUESTION: {query}
+
+RELEVANT DOCUMENT CONTEXT:
+{context_blocks}
+
+YOUR ANSWER:
+```
+
+### Offline Fallback
+
+When `OPENROUTER_API_KEY` is not set, `_fallback_grounded_synthesis()` activates. It extracts answers directly from retrieved chunks using keyword-pattern matching for common query types (projects, skills, education, revenue, errors). All answers remain strictly grounded in retrieved context.
+
+---
+
+## 11. Citation System
+
+Every answer includes structured source citations:
+
+```python
+class Citation(BaseModel):
+    citation_id: int          # Sequential: 1, 2, 3...
+    document_id: str          # Internal UUID
+    document_name: str        # Original filename
+    page_number: int          # 1-indexed page from PyMuPDF
+    snippet: str              # Up to 250 characters of source text
+    confidence: str           # "High" (rerank_score > 0.5) or "Medium"
+```
+
+**How page numbers are preserved through the full pipeline:**
+
+```
+PDF → PyMuPDF page_idx+1 → ParsedPage.page_number
+    → DocumentChunk.page_number
+    → ChromaDB metadata["page_number"]
+    → VectorStore.search() → DocumentChunk.page_number (int cast)
+    → Reranker → ContextCompressor → LLM context block header
+    → Citation.page_number
+```
+
+**Citation deduplication key:** `(document_id, page_number, normalized_snippet[:120])`  
+**Citation validation:** `AnswerVerifier` checks all citation `document_id`s against the requested document scope. Citations from out-of-scope documents are rejected.
+
+---
+
+## 12. Document Scoping & Filtering
+
+**Function:** `resolve_document_filter(query, registry)` in `app/api/routes_chat.py`
+
+When a user asks a question, IntelliDoc detects whether the query **explicitly references a document by name** and scopes retrieval to that document.
+
+**Matching rules:**
+1. Full normalized document name is a substring of the query
+2. All words of the document name appear in the query (with ≥2 content words required)
+3. Natural CV/resume references: "cv" or "resume" keyword match
+
+**When a document is explicitly scoped (`user_scoped=True`):**
+- The relevance gate relaxes the cosine threshold from `0.38` to `0.20`
+- The user deliberately chose this document scope, so tangential chunks are accepted
+
+**Examples:**
+- `"Skills in AI_NATIVE_MENTOR.pdf"` → scoped to `AI_NATIVE_MENTOR.pdf` ✓
+- `"tell me about the 2024-25 pdf attendance"` → scoped to `2024-25.pdf` ✓
+- `"What are the AI skills?"` → NOT scoped (no explicit doc name) ✓
+
+---
+
+## 13. Document Lifecycle & Cleanup
+
+**File:** `app/services/cleanup_service.py`
+
+IntelliDoc tracks document usage and automatically removes inactive documents to manage server memory (Railway 512 MB container limit).
+
+| Parameter | Value | Config Key |
+|---|---|---|
+| Document TTL | **600 seconds** (10 minutes) | `DOCUMENT_TTL_SECONDS` |
+| Cleanup check interval | **15 seconds** | `DOCUMENT_CLEANUP_INTERVAL_SECONDS` |
+| Cleanup mechanism | Background thread | `cleanup_manager.start_worker()` |
+
+**Lifecycle:**
+1. Document is uploaded → added to `DOCUMENT_REGISTRY` + `CHUNK_REGISTRY` → indexed in ChromaDB + BM25
+2. Every successful query that uses a document → `last_used_at` is updated
+3. Background thread checks every 15s → documents not accessed within 600s are removed from ChromaDB, BM25 re-indexed, `DOCUMENT_REGISTRY` and `CHUNK_REGISTRY` cleared
+4. On server startup → `rehydrate_documents_from_disk()` restores previously uploaded files from disk
+
+---
+
+## 14. API Endpoints
+
+### Documents
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `POST` | `/api/documents/upload` | Upload one or more PDF files |
+| `GET` | `/api/documents` | List all indexed documents |
+| `DELETE` | `/api/documents/{document_id}` | Delete a specific document |
+| `GET` | `/api/documents/{document_id}/chunks` | Get all chunks for a document |
+
+### Chat
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `POST` | `/api/chat` | Submit a query (synchronous, returns full JSON) |
+| `POST` | `/api/chat/stream` | Submit a query (SSE streaming with progress events) |
+
+**Chat Request Schema:**
+```json
+{
+    "query": "What was Q3 revenue?",
+    "retrieval_mode": "advanced_rag",
+    "document_ids": ["doc_uuid_1"],
+    "user_scoped": false,
+    "top_k": 5
+}
+```
+
+**Retrieval modes:** `"basic_rag"`, `"advanced_rag"`, `"agentic_rag"`, `"structure_aware"`, `"rlm_mode"`
+
+### Retrieval
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `POST` | `/api/retrieval/compare` | Run all strategies and compare results side-by-side |
+
+### Health
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/api/health` | Health check (returns connected models) |
+| `GET` | `/` | Root status check |
+
+---
+
+## 15. Benchmark Results
+
+Measured with `benchmark_intellidoc.py` on **2026-09-17T14:19 IST**  
+Hardware: Apple M-series, 8 cores, 8 GB RAM, **CPU only**, Python 3.9.6, PyTorch 2.8.0
+
+### Latency (each stage of Advanced RAG, no LLM)
+
+| Stage | Mean | Median | Min | Max | Runs |
+|---|---|---|---|---|---|
+| PDF parsing (10-page) | 8.652 ms | 8.647 ms | 8.593 ms | 8.725 ms | 5 |
+| Chunking (10-page) | 0.134 ms | 0.133 ms | 0.128 ms | 0.143 ms | 5 |
+| Query embedding (`all-MiniLM-L6-v2`) | 5.742 ms | 5.721 ms | 5.281 ms | 6.372 ms | 25 |
+| ChromaDB vector search (top-20) | 0.820 ms | 0.807 ms | 0.748 ms | 1.109 ms | 25 |
+| BM25 query (top-20) | 0.075 ms | 0.070 ms | 0.068 ms | 0.146 ms | 25 |
+| RRF fusion | 0.228 ms | 0.221 ms | 0.217 ms | 0.268 ms | 25 |
+| Cross-encoder reranking (~20 cand) | 126.477 ms | 112.921 ms | 107.719 ms | 326.593 ms | 25 |
+| Relevance gate (incl. control score) | 16.648 ms | 8.570 ms | 6.520 ms | 61.477 ms | 15 |
+| Context compression | 0.137 ms | 0.104 ms | 0.079 ms | 0.249 ms | 15 |
+| **Total retrieval (no LLM)** | **135.141 ms** | **125.924 ms** | **122.9 ms** | **191.2 ms** | **15** |
+
+### Throughput
+
+| Component | Value |
+|---|---|
+| Embedding throughput | ~84.5 chunks/sec (CPU, 2 threads, batch=20) |
+| Cross-encoder reranking | ~158.1 candidates/sec |
+| Document ingestion | ~1,138 pages/sec |
+| Retrieval pipeline (no LLM) | ~7.4 queries/sec |
+
+### Bottleneck Analysis
+
+| Stage | % of Total Retrieval Latency |
+|---|---|
+| Cross-encoder reranking | **80.7%** |
+| Relevance gate | **12.3%** |
+| Query embedding | **5.7%** |
+| All other stages | ~1.3% |
+
+### Model Cold Start (one-time)
+
+| Model | Load Time | RAM |
+|---|---|---|
+| `all-MiniLM-L6-v2` | 4,203 ms | ~51 MB |
+| `cross-encoder/ms-marco-MiniLM-L-6-v2` | 3,813 ms | — |
+| Total process RSS (all loaded + 20 chunks) | — | **263.5 MB** |
+
+### Retrieval Quality (7-query synthetic benchmark)
+
+Evaluated on `ACME_TEST.pdf` (4 pages, highly distinct content per page):
+
+| Method | Recall@1 | Recall@5 | MRR |
+|---|---|---|---|
+| Vector-only | 1.0 | 1.0 | 1.0 |
+| BM25-only | 1.0 | 1.0 | 1.0 |
+| Hybrid RRF | 1.0 | 1.0 | 1.0 |
+| RRF + Cross-Encoder | 1.0 | 1.0 | 1.0 |
+
+> Note: All methods score 1.0 on this simple synthetic dataset — it is designed to verify correctness, not to differentiate methods. The real value of hybrid+reranking is demonstrated qualitatively (exact keyword recall, off-topic rejection).
+
+---
+
+## 16. Project Structure
+
+```
+IntelliDoc/
+├── README.md
+├── .gitignore
+│
+├── backend/
+│   ├── requirements.txt              # Python dependencies
+│   ├── Procfile                      # Railway start command
+│   ├── railway.toml                  # Railway build + deploy config
+│   ├── .env.example                  # Environment variable template
+│   ├── benchmark_intellidoc.py       # Standalone latency + quality benchmark
+│   │
+│   └── app/
+│       ├── main.py                   # FastAPI app, CORS config, lifespan
+│       ├── __init__.py
+│       │
+│       ├── config/
+│       │   └── settings.py           # Pydantic Settings model, env var loading
+│       │
+│       ├── models/
+│       │   └── schemas.py            # All Pydantic schemas (DocumentChunk, Citation, etc.)
+│       │
+│       ├── ingestion/
+│       │   ├── pdf_parser.py         # PyMuPDF parsing + heading extraction
+│       │   ├── dataset_parser.py     # Pandas CSV/JSON loader, missing/duplicate cleaning, row chunks
+│       │   ├── chunker.py            # DocumentChunker (FIXED_SIZE, STRUCTURE_AWARE, SEMANTIC)
+│       │   └── sample_generator.py   # Generates demo documents on startup
+│       │
+│       ├── retrieval/
+│       │   ├── vector_store.py       # LocalEmbedder + ChromaDB VectorStore
+│       │   ├── bm25_search.py        # BM25SearchEngine (BM25Okapi)
+│       │   ├── hybrid_rrf.py         # reciprocal_rank_fusion()
+│       │   └── context_compressor.py # ContextCompressor (sentence-level filtering)
+│       │
+│       ├── reranking/
+│       │   └── reranker.py           # Reranker (CrossEncoder + heading bonus + fallback)
+│       │
+│       ├── rag/
+│       │   ├── rag_pipeline.py       # RAGPipeline (run_basic_rag, run_advanced_rag)
+│       │   ├── query_transformer.py  # QueryTransformer (short query rewriting)
+│       │   ├── relevance_gate.py     # select_relevant_evidence() + _control_score()
+│       │   └── answer_verifier.py    # AnswerVerifier (contamination + numeric checks)
+│       │
+│       ├── agents/
+│       │   └── langgraph_rag.py      # AgenticRAGGraph (7-node custom workflow)
+│       │
+│       ├── llm/
+│       │   └── openrouter_client.py  # Multi-provider grounded LLM client (Groq, Ollama, HF, OpenRouter)
+│       │
+│       ├── pageindex/
+│       │   └── structure_retriever.py # StructureAwareRetriever
+│       │
+│       ├── rlm/
+│       │   └── context_explorer.py   # RLMContextExplorer
+│       │
+│       ├── api/
+│       │   ├── routes_documents.py   # /api/documents endpoints + DOCUMENT_REGISTRY
+│       │   ├── routes_chat.py        # /api/chat endpoints + resolve_document_filter()
+│       │   └── routes_retrieval.py   # /api/retrieval/compare endpoint
+│       │
+│       └── services/
+│           └── cleanup_service.py    # TTL-based document cleanup background thread
+│
+│   ├── streamlit_app.py              # Streamlit RAG Dataset Chatbot UI (chat, preview, evaluation)
+│   ├── run_dataset_test_report.py    # 12-question dataset evaluation script (generates TEST_REPORT.md)
+│   └── tests/
+│       ├── test_dataset_rag.py       # Pandas CSV/JSON cleaning, row retrieval, Groq/Ollama, refusal tests
+│       ├── test_golden_dataset.py    # 14 tests: page preservation, BM25, vector, citation, contamination
+│       ├── test_document_cleanup.py  # TTL cleanup + BM25 re-index tests
+│       ├── test_api.py               # Health check + API smoke tests
+│       ├── test_ingestion.py         # PDF parse + chunk count tests
+│       └── test_retrieval.py         # Basic retrieval smoke tests
+
+├── frontend/
+│   ├── package.json                  # React 19, Vite 8, TailwindCSS 4
+│   ├── vite.config.js
+│   ├── index.html
+│   └── src/
+│       └── ...                       # React components (Chat, Datasets, Evaluation)
+
+├── TEST_REPORT.md                    # 12-question evaluation report (Factual, Paraphrased, Out-of-Dataset)
+└── data/
+    ├── datasets/
+    │   └── university_faq.csv        # Sample University FAQ CSV dataset (cleaned via Pandas)
+    ├── chroma/                       # ChromaDB persistent storage
+    └── uploads/                      # Uploaded PDF/CSV/JSON files
+```
+
+---
+
+## 17. Installation & Local Setup
+
+### Prerequisites
+
+- Python 3.9+ (tested on 3.9.6)
+- Node.js 18+
+- ~500 MB disk space (models downloaded on first run)
+
+### 1. Clone Repository
 
 ```bash
 git clone https://github.com/your-username/intellidoc.git
@@ -136,88 +884,215 @@ cd intellidoc
 ```
 
 ### 2. Backend Setup
+
 ```bash
 cd backend
 python3 -m venv venv
-source venv/bin/activate
+source venv/bin/activate        # On Windows: venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-#### Configure Environment Variables (`backend/.env`)
-Copy `.env.example` to `.env`:
-```env
-OPENROUTER_API_KEY=your_openrouter_api_key_here
-OPENROUTER_MODEL=anthropic/claude-3.5-sonnet
-EMBEDDING_MODEL=all-MiniLM-L6-v2
-CHROMA_PERSIST_DIR=../data/chroma
-UPLOAD_DIR=../data/uploads
+First run downloads `all-MiniLM-L6-v2` (~91 MB) and `cross-encoder/ms-marco-MiniLM-L-6-v2` (~80 MB) from HuggingFace Hub.
+
+### 3. Configure Environment
+
+```bash
+cp .env.example .env
 ```
 
-### 3. Running Backend Server
+Edit `.env` with your values (see [Section 18](#18-environment-variables)).
+
+### 4. Start Streamlit Dataset Chatbot UI (Recommended for Dataset RAG)
+
 ```bash
 # From backend/ directory
 source venv/bin/activate
-PYTHONPATH=. uvicorn app.main:app --port 8000 --reload
+streamlit run streamlit_app.py
 ```
-*Note: On initial boot, backend automatically creates and indexes sample document `Acme_Corp_2025_Annual_Report.pdf`!*
 
-### 4. Frontend Setup & Launch
-Open a new terminal tab:
+The Streamlit UI launches at `http://localhost:8501` with:
+- Pre-loaded `data/datasets/university_faq.csv` (cleaned with Pandas) + upload-your-own `.csv` / `.json` / `.pdf`
+- Multiple open-weight LLM options (Groq Llama 3.3 / GPT-OSS, Ollama, Hugging Face, OpenRouter)
+- Retrieved source rows, cosine similarity scores, source citations, conversation history, and an Evaluation tab
+
+### 5. Start FastAPI Backend + React Frontend (Optional Full-Stack Mode)
+
 ```bash
+# Terminal 1 — from backend/ directory
+source venv/bin/activate
+PYTHONPATH=. uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+```
+
+Backend starts at `http://localhost:8000`. API docs at `http://localhost:8000/docs`.
+
+```bash
+# Terminal 2 — from project root
 cd frontend
 npm install
 npm run dev
 ```
-Navigate to `http://localhost:5173`.
+
+Frontend starts at `http://localhost:5173`.
 
 ---
 
-## 5-Minute Technical Interview Demonstration Script
+## 18. Environment Variables
 
-### Step 1: Immediate Out-of-the-Box Setup (0:00 - 0:45)
-- Open `http://localhost:5173`. Show that `Acme_Corp_2025_Annual_Report.pdf` (4 pages, 20+ chunks) is already indexed.
-- Explain: *"IntelliDoc initializes with a realistic sample annual report featuring financial tables, technology roadmaps, and error codes."*
-
-### Step 2: Demonstrating Advanced RAG & Citation Grounding (0:45 - 2:00)
-- Select **Advanced RAG** mode.
-- Ask: `"What was the company's Q3 revenue and what were the main reasons for the change?"`
-- Point out the AI response:
-  - Exact financial figures ($126.4M vs $96.8M in 2024).
-  - Click citation `[1] Acme_Corp_2025_Annual_Report.pdf — Page 2`.
-  - Expand the **Retrieval Trace** right panel: Show the step-by-step transformation, Vector (20) vs BM25 (20) fusion via RRF, top rerank scores, sentence compression, and claim verification status.
-
-### Step 3: Demonstrating LangGraph Agentic RAG for Complex Queries (2:00 - 3:30)
-- Select **Agentic RAG** mode.
-- Ask a multi-part complex question: `"Compare Q1 and Q3 revenue for 2025 and explain growth drivers for both."`
-- Observe in **Retrieval Trace**:
-  - LangGraph node `analyze_query` flags `is_complex = True`.
-  - `decompose_query` generates sub-queries (`Details on Q1 revenue`, `Details on Q3 revenue`).
-  - Multi-step iterative tool retrieval loop aggregates evidence across sub-queries and verifies grounding.
-
-### Step 4: Comparative Strategy Lab (3:30 - 4:30)
-- Click **Compare Strategies** in the left sidebar.
-- Click **Run Comparative Benchmark**.
-- Show side-by-side comparative cards (Basic RAG vs Advanced RAG vs Agentic RAG).
-- Highlight how Naive Vector RAG misses exact keyword context, whereas Hybrid RRF + Reranking captures exact terms and verifies facts.
-
-### Step 5: Advanced Modes Overview (4:30 - 5:00)
-- Show **Structure-Aware (PageIndex)** mode: Navigate PDF Table of Contents tree.
-- Show **RLM Mode**: Explain active context exploration via sandboxed tool calls (`search_context`, `slice_pages`).
+| Variable | Required | Default | Description |
+|---|---|---|---|
+| `LLM_PROVIDER` | No | `auto` | `groq`, `ollama`, `huggingface`, `openrouter`, or `auto` |
+| `GROQ_API_KEY` | Recommended (for Groq) | `""` | Groq API key for Llama / GPT-OSS open-weight models |
+| `GROQ_MODEL` | No | `openai/gpt-oss-120b` | Groq model ID (e.g. `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`) |
+| `OLLAMA_BASE_URL` | No | `http://localhost:11434` | Local Ollama server URL |
+| `OLLAMA_MODEL` | No | `llama3.2` | Local Ollama model name |
+| `HF_API_KEY` | No | `""` | Hugging Face Inference API token |
+| `HF_MODEL` | No | `meta-llama/Llama-3.1-8B-Instruct` | Hugging Face model ID |
+| `OPENROUTER_API_KEY` | Optional | `""` | OpenRouter API key. Without any API key, offline grounded fallback activates. |
+| `OPENROUTER_MODEL` | No | `meta-llama/llama-3.3-70b-instruct` | LLM model string sent to OpenRouter |
+| `OPENROUTER_BASE_URL` | No | `https://openrouter.ai/api/v1` | OpenRouter endpoint |
+| `EMBEDDING_MODEL` | No | `all-MiniLM-L6-v2` | HuggingFace embedding model name |
+| `CHROMA_PERSIST_DIR` | No | `../data/chroma` | Path to ChromaDB storage directory |
+| `UPLOAD_DIR` | No | `../data/uploads` | Path to uploaded PDF storage directory |
+| `CHUNK_SIZE` | No | `600` | Chunk size in characters |
+| `CHUNK_OVERLAP` | No | `100` | Chunk overlap in characters |
+| `DEFAULT_TOP_K` | No | `20` | Default top-K for vector/BM25 search |
+| `RERANK_TOP_K` | No | `5` | Number of chunks to keep after reranking |
+| `DOCUMENT_TTL_SECONDS` | No | `600` | Seconds before an unused document expires |
+| `DOCUMENT_CLEANUP_INTERVAL_SECONDS` | No | `15` | Cleanup check frequency |
+| `DEBUG_MODE` | No | `True` | Enables detailed console logging |
+| `FRONTEND_URL` | No | `""` | Comma-separated additional CORS origins |
 
 ---
 
-## Verification & Test Suite
+## 19. Running Tests
 
-Run the full automated pytest suite:
 ```bash
 cd backend
 source venv/bin/activate
 PYTHONPATH=. pytest tests/ -v
 ```
 
-Tests cover PDF parsing, page preservation, ChromaDB vector queries, BM25 keyword matching, RRF rank fusion, cross-encoder reranking, context compression, and FastAPI REST endpoints.
+### Test Coverage
+
+| File | Tests | Coverage |
+|---|---|---|
+| `test_golden_dataset.py` | 14 functions | PDF parsing + page preservation, BM25 exact keyword lookup, vector semantic matching, hallucination control (unknown year), citation page accuracy, document resolution, cross-document contamination, grounding verifier, scoped retrieval (vector/BM25/RRF/reranking separately) |
+| `test_document_cleanup.py` | Multiple | TTL-based document expiry, BM25 re-index after cleanup, chunk registry cleanup |
+| `test_api.py` | ~2 | Health endpoint, basic API smoke test |
+| `test_ingestion.py` | ~2 | PDF parse, chunk count |
+| `test_retrieval.py` | ~2 | Basic retrieval smoke test |
+
+### Test Dataset
+
+The golden test dataset (`ACME_TEST.pdf`) is generated programmatically inside `test_golden_dataset.py` using PyMuPDF:
+
+| Page | Content |
+|---|---|
+| 1 | SECTION 1: COMPANY OVERVIEW — ACME founded 2010 |
+| 2 | SECTION 2: Q1 FINANCIALS — $100 million |
+| 3 | SECTION 3: Q3 FINANCIALS — $150 million |
+| 4 | SECTION 4: TECHNICAL SPECIFICATIONS — ERR-404-AUTH |
+
+---
+
+## 20. Deployment
+
+### Backend — Railway
+
+The backend is deployed on Railway using **Nixpacks** (no Dockerfile required).
+
+**Start command** (`railway.toml`):
+```
+uvicorn app.main:app --host 0.0.0.0 --port $PORT --timeout-keep-alive 120
+```
+
+**Health check:**
+```
+GET /api/health    (timeout: 120s)
+```
+
+**Restart policy:** On failure, max 10 retries.
+
+**Persistent volume:** ChromaDB and uploaded PDFs are stored on a Railway mounted volume. On each server startup, `rehydrate_documents_from_disk()` restores previously uploaded documents.
+
+**RAM constraint:** Railway containers are limited to 512 MB. The implementation is tuned for this:
+- `torch.set_num_threads(2)` — prevents CPU over-subscription
+- Embedding `embed_batch=16` — ~10 MB peak tensor RAM per call
+- ChromaDB `upsert_batch=50` — small write transactions
+- `gc.collect()` called after each batch
+
+### Frontend — Vercel
+
+The React frontend is deployed on Vercel. The backend URL is configured via an environment variable in the Vercel dashboard.
+
+**CORS origins** configured in backend (`app/main.py`):
+- `https://intellidoc-rag.vercel.app`
+- `https://*.vercel.app` (regex wildcard)
+- `http://localhost:5173`, `http://localhost:3000` (local dev)
+- Additional origins via `FRONTEND_URL` env var
+
+---
+
+## 21. Configuration Reference
+
+### Advanced RAG Pipeline Parameters
+
+| Parameter | Value | Configured In |
+|---|---|---|
+| Vector top-K | 20 | `rag_pipeline.py:L164` |
+| BM25 top-K | 20 | `rag_pipeline.py:L179` |
+| RRF k constant | 60 | `hybrid_rrf.py:L12` |
+| RRF output top-K | 25 | `rag_pipeline.py:L196` |
+| Reranker output top-K | 5 (from `ChatRequest.top_k`) | `models/schemas.py:L83` |
+| Section heading score boost | +3.5 | `reranker.py:L66` |
+| CE absolute accept threshold | 0.0 | `relevance_gate.py:L34` |
+| CE control gap threshold | 4.7 | `relevance_gate.py:L38` |
+| Cosine strong threshold | 0.38 | `relevance_gate.py:L36` |
+| Cosine scoped threshold | 0.20 | `relevance_gate.py:L37` |
+
+### LLM Parameters
+
+| Parameter | Value | Configured In |
+|---|---|---|
+| Temperature | 0.1 | `openrouter_client.py:L85` |
+| Max tokens | 1000 | `openrouter_client.py:L86` |
+| HTTP timeout | 30s | `openrouter_client.py:L89` |
+| Citation snippet length | 250 chars | `openrouter_client.py:L49` |
+
+### Agentic RAG Parameters
+
+| Parameter | Value | Configured In |
+|---|---|---|
+| Max iterations | 3 | `langgraph_rag.py:L66`, `settings.py:L48` |
+| Agentic vector top-K | 15 per sub-query | `langgraph_rag.py:L175` |
+| Agentic BM25 top-K | 15 per sub-query | `langgraph_rag.py:L176` |
+| Agentic RRF top-K | 15 per sub-query | `langgraph_rag.py:L178` |
+| Agentic rerank top-K | 6 | `langgraph_rag.py:L194` |
+| Context sufficiency threshold | score > 0.4 OR ≥3 chunks | `langgraph_rag.py:L226` |
+| Irrelevance threshold (no scope) | CE < -4.5 | `langgraph_rag.py:L203` |
+
+---
+
+## 22. Known Limitations
+
+| Limitation | Detail |
+|---|---|
+| **50-page limit** | Documents exceeding 50 pages are rejected at upload time (`pdf_parser.py:L72-74`) |
+| **Image-only PDFs** | PyMuPDF `get_text("text")` extracts text only — scanned/image PDFs with no text layer produce empty chunks |
+| **BM25 not persistent** | BM25 index is in-memory and is rebuilt from `CHUNK_REGISTRY` on each server startup. Documents not rehydrated from disk will not be in BM25. |
+| **LLM latency** | LLM round-trip (Claude 3.5 Sonnet via OpenRouter) not measured in local benchmark — production latency depends on OpenRouter API response time |
+| **No NDCG / MAP** | Retrieval evaluation only includes Recall@K and MRR on a synthetic 4-page dataset — graded relevance metrics not available |
+| **Concurrent uploads** | A module-level lock serializes embedding writes to prevent RAM spikes, which may cause queuing under concurrent uploads |
+| **Railway 512 MB RAM** | Total process RSS with both models loaded is ~264 MB. Large documents or many concurrent users may approach the limit. |
+| **Embedding model version not pinned** | `all-MiniLM-L6-v2` and `cross-encoder/ms-marco-MiniLM-L-6-v2` are loaded from HuggingFace Hub at runtime without version pinning |
 
 ---
 
 ## License & Author
-Built as an enterprise-grade AI/ML portfolio project by Senior AI/Full-Stack Engineer.
+
+Built as an enterprise-grade AI/ML portfolio project demonstrating:
+- Production RAG system design from scratch
+- Custom hybrid retrieval (dense + sparse + fusion)
+- Custom neural relevance gate with calibrated CE thresholds
+- Custom 7-node agentic orchestration workflow
+- Full-stack deployment on Railway + Vercel

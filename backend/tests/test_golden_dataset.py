@@ -98,7 +98,7 @@ def test_hallucination_control_unknown_year(golden_pdf_path):
 
     # Must NOT hallucinate a 2017 revenue figure!
     ans = res.answer.lower()
-    assert "do not provide enough information" in ans or "not contain" in ans or "couldn't find" in ans or "no information" in ans
+    assert "could not find" in ans or "do not provide enough information" in ans or "not contain" in ans or "couldn't find" in ans or "no information" in ans
 
 def test_citation_page_accuracy(golden_pdf_path):
     parsed = parse_pdf(golden_pdf_path)
