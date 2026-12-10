@@ -704,6 +704,12 @@ div[data-testid="stColumn"]:has(.id-sb-toggle-marker) + div[data-testid="stColum
 div[data-testid="stColumn"]:has(.id-sb-toggle-marker) + div[data-testid="stColumn"] div[data-testid="stMarkdownContainer"],
 div[data-testid="stColumn"]:has(.id-sb-toggle-marker) + div[data-testid="stColumn"] div[data-testid="stMarkdown"] { margin: 0 !important; }
 div[data-testid="stColumn"]:has(.id-sb-toggle-marker) + div[data-testid="stColumn"] > div { justify-content: center !important; }
+/* Main-area action buttons (Compare Modes / Run Benchmark) look like buttons */
+.st-key-compare_modes button, .st-key-run_benchmark button {
+    background-color: #212121 !important; border: 1px solid #303030 !important; justify-content: center !important;
+    height: 40px !important; padding: 0 16px !important;
+}
+.st-key-compare_modes button:hover, .st-key-run_benchmark button:hover { background-color: #2A2A2A !important; }
 </style>
 """
 
@@ -1255,7 +1261,7 @@ def main():
                         st.session_state.active_trace = {
                             "chunks": len(chunks_dump),
                             "latency_ms": tech.execution_time_ms,
-                            "model": f"{tech.llm_provider or 'fallback'}:{tech.llm_model}",
+                            "model": f"{tech.llm_provider}: {tech.llm_model}" if tech.llm_provider else tech.llm_model,
                         }
                         st.session_state.messages.append(
                             {
@@ -1289,12 +1295,12 @@ def main():
 
             elif st.session_state.active_tab == "evaluate":
                 st.subheader("Evaluation & Strategy Comparison")
-                col_q, col_btn = st.columns([4, 1])
+                col_q, col_btn = st.columns([4, 1], vertical_alignment="bottom")
                 eval_q = col_q.text_input(
                     "Compare strategies on a single question",
                     value="What is the annual tuition fee for B.Tech programs?",
                 )
-                if col_btn.button("Compare Modes", width="stretch") and eval_q.strip():
+                if col_btn.button("Compare Modes", key="compare_modes", width="stretch") and eval_q.strip():
                     cols = st.columns(3)
                     for idx, (mode_val, label) in enumerate(
                         [
@@ -1347,7 +1353,7 @@ def main():
                     default=[st.session_state.mode_val] if st.session_state.mode_val in mode_labels else ["advanced_rag"],
                     format_func=lambda m: mode_labels[m],
                 )
-                if st.button("Run Benchmark", disabled=not eval_modes):
+                if st.button("Run Benchmark", key="run_benchmark", disabled=not eval_modes):
                     summary_rows = []
                     detail = {}
                     progress = st.progress(0)
