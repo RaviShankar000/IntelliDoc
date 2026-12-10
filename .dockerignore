@@ -1,0 +1,14 @@
+.git
+**/__pycache__
+**/.pytest_cache
+backend/venv
+backend/.env
+backend/data/*
+data/uploads/*
+data/chroma/*
+!data/uploads/.gitkeep
+!data/chroma/.gitkeep
+frontend
+screenshots
+.opencode
+.DS_Store
