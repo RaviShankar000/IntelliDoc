@@ -714,7 +714,7 @@ div[data-testid="stColumn"]:has(.id-sb-toggle-marker) + div[data-testid="stColum
 """
 
 
-@st.cache_resource
+@st.cache_resource(show_spinner="Starting IntelliDoc: loading the embedding and reranking models (about a minute, only after a restart)...")
 def init_engines():
     chroma_dir = Path(tempfile.mkdtemp(prefix="intellidoc_st_chroma_"))
     settings.CHROMA_PERSIST_DIR = chroma_dir
