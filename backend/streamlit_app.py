@@ -10,7 +10,33 @@ BASE_DIR = Path(__file__).resolve().parent
 if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
-from app.config import settings
+
+def _export_streamlit_secrets() -> None:
+    """On Streamlit Community Cloud, API keys live in st.secrets. Copy them into
+    the environment *before* app.config reads it, accepting both top-level keys
+    (GROQ_API_KEY = "...") and keys nested in a section ([groq] / [env])."""
+    import os
+
+    try:
+        items = dict(st.secrets)
+    except Exception:  # no secrets.toml locally — .env is used instead
+        return
+
+    def _export(key, value):
+        if isinstance(value, (str, int, float, bool)) and str(value).strip():
+            os.environ.setdefault(str(key).upper(), str(value).strip())
+
+    for key, value in items.items():
+        if hasattr(value, "items"):
+            for sub_key, sub_value in value.items():
+                _export(sub_key, sub_value)
+        else:
+            _export(key, value)
+
+
+_export_streamlit_secrets()
+
+from app.config import settings  # noqa: E402  (must follow the secrets export)
 from app.ingestion import parse_dataset, parse_pdf, DocumentChunker
 from app.llm import AVAILABLE_LLM_OPTIONS
 from app.models.schemas import ChatRequest, ChunkingStrategy, RetrievalMode
