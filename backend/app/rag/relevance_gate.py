@@ -10,17 +10,14 @@ Calibrated thresholds from actual measurements:
   Irrelevant (first president India): CE = -4.73,  cosine = 0.375,  control_gap = 6.48
   Irrelevant (capital of France):     CE = -8.54,  cosine = 0.220,  control_gap = 2.72
 
-Acceptance rules (cross-encoder path):
-  1. CE >= 0.0                                  -> clearly relevant, always accept
-  2. user_scoped + cosine >= 0.20 + CE >= -8.0  -> user explicitly chose this doc
-  3. control_gap >= 4.0 AND cosine >= 0.38      -> beats control with strong embedding
-     India: gap=6.48 but cosine=0.375 < 0.38   -> rejected correctly
-     CV:    gap=4.99 and cosine=0.390 >= 0.38  -> accepted correctly
-     France: gap=2.72 < 4.0                    -> rejected correctly
+Acceptance rules (cross-encoder path), thresholds configurable via settings.GATE_*:
+  1. CE >= GATE_CE_ACCEPT (0.0)                          -> clearly relevant, always accept
+  2. user_scoped and CE >= GATE_CE_SCOPED_MIN (-8.5)     -> user explicitly chose this doc
+  3. single-entity keyword hit and (CE >= GATE_CE_ENTITY_MIN (-8.0) or control_gap >= 3.0)
+  4. control_gap >= GATE_CONTROL_GAP (4.7) AND cosine >= GATE_COSINE_STRONG (0.38)
 
-user_scoped=True: user deliberately requested a specific document (they named it
-in the query or selected it explicitly). Only a cosine floor is needed since the
-user already chose the document scope.
+These thresholds were calibrated on a small hand-labelled query set; recalibrate
+them (env vars) against your own documents for a production deployment.
 """
 from typing import List, Optional, Tuple
 from app.models.schemas import DocumentChunk
@@ -31,11 +28,12 @@ _CONTROL_TEXT = (
     "tomato gardening, and bicycle repair. It does not answer the user question."
 )
 
-CE_ABSOLUTE_ACCEPT = 0.0
-CE_MIN_WITH_STRONG_COSINE = -8.0
-COSINE_STRONG = 0.38         # cross-doc: India irrelevant=0.375 < 0.38, CV relevant=0.390 >= 0.38
-COSINE_SCOPED = 0.20         # user-scoped: any tangentially related chunk is OK
-CE_CONTROL_GAP = 4.7         # Weather gap=4.31 < 4.7 -> rejected; CV gap=4.99 >= 4.7 -> accepted
+CE_ABSOLUTE_ACCEPT = settings.GATE_CE_ACCEPT
+CE_SCOPED_MIN = settings.GATE_CE_SCOPED_MIN
+CE_MIN_WITH_STRONG_COSINE = settings.GATE_CE_ENTITY_MIN
+COSINE_STRONG = settings.GATE_COSINE_STRONG
+COSINE_SCOPED = settings.GATE_COSINE_SCOPED
+CE_CONTROL_GAP = settings.GATE_CONTROL_GAP
 FALLBACK_MIN_SCORE = 0.3
 
 INSUFFICIENT_ANSWER = (
@@ -111,11 +109,11 @@ def _chunk_is_relevant(
         if ce >= CE_ABSOLUTE_ACCEPT:
             return True, f"ce={ce:.4f} >= {CE_ABSOLUTE_ACCEPT}"
 
-        # Rule 2: User explicitly chose this document — still reject totally unrelated passages (ce < -8.5)
+        # Rule 2: User explicitly chose this document — still reject totally unrelated passages
         if user_scoped:
-            if ce >= -8.5:
-                return True, f"user_scoped ce={ce:.4f} >= -8.5"
-            return False, f"user_scoped rejected: ce={ce:.4f} < -8.5 (unrelated to query)"
+            if ce >= CE_SCOPED_MIN:
+                return True, f"user_scoped ce={ce:.4f} >= {CE_SCOPED_MIN}"
+            return False, f"user_scoped rejected: ce={ce:.4f} < {CE_SCOPED_MIN} (unrelated to query)"
 
         # Rule 3: Single technical entity query (e.g. LangGraph, FastAPI, MongoDB) with keyword match
         q_tokens = re.findall(r'[a-zA-Z0-9\-_]+', query.lower())
@@ -123,7 +121,7 @@ def _chunk_is_relevant(
         has_kw = _has_keyword_match(query, chunk.text or "")
         gap = None if control_score is None else (ce - control_score)
 
-        if has_kw and len(meaningful_kw) == 1 and (ce >= -8.0 or (gap is not None and gap >= 3.0)):
+        if has_kw and len(meaningful_kw) == 1 and (ce >= CE_MIN_WITH_STRONG_COSINE or (gap is not None and gap >= 3.0)):
             return True, f"entity_keyword_match ce={ce:.4f} gap={gap if gap is not None else 'n/a'}"
 
         # Rule 4: Strong CE gap over control AND strong cosine similarity

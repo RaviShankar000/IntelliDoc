@@ -1,12 +1,13 @@
 import os
 import re
+import json
 import uuid
 import shutil
 import datetime
 import threading
 from pathlib import Path
-from typing import List, Dict
-from fastapi import APIRouter, UploadFile, File, HTTPException
+from typing import List, Dict, Optional
+from fastapi import APIRouter, UploadFile, File, HTTPException, Header
 from app.config import settings
 from app.models.schemas import DocumentMetadata, DocumentChunk, ChunkingStrategy, DocumentHierarchy
 from app.ingestion import parse_pdf, DocumentChunker, parse_dataset
@@ -17,10 +18,42 @@ router = APIRouter(prefix="/api/documents", tags=["Documents"])
 
 SUPPORTED_EXTENSIONS = {".pdf", ".csv", ".json"}
 SAMPLE_DATASET_PATH = Path(__file__).resolve().parent.parent.parent.parent / "data" / "datasets" / "university_faq.csv"
+SAMPLE_DOC_ID = "doc_sample_faq"
+MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 
-# In-memory document & chunk registry
+# Session handling -----------------------------------------------------------
+# Every browser sends a random X-Session-Id. Documents are only visible to the
+# session that uploaded them (plus shared sample documents with session_id=None).
+# Clients that send no header share the "public" session.
+PUBLIC_SESSION = "public"
+# Uploads restored from disk without an owner record are hidden from everyone
+# and expire through the normal TTL cleanup.
+UNOWNED_SESSION = "__unowned__"
+_SESSION_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
+
+
+def normalize_session_id(raw: Optional[str]) -> str:
+    if raw and _SESSION_RE.match(raw.strip()):
+        return raw.strip()
+    return PUBLIC_SESSION
+
+
+def session_header(x_session_id: Optional[str] = Header(default=None)) -> str:
+    return normalize_session_id(x_session_id)
+
+
+def is_visible(meta: DocumentMetadata, session_id: Optional[str]) -> bool:
+    if meta.session_id is None:
+        return True
+    return meta.session_id == normalize_session_id(session_id)
+
+
+# In-memory document & chunk registry ----------------------------------------
 DOCUMENT_REGISTRY: Dict[str, DocumentMetadata] = {}
 CHUNK_REGISTRY: Dict[str, List[DocumentChunk]] = {}
+# Guards registry mutation + BM25 rebuilds (background indexing threads,
+# cleanup worker and request handlers all touch them).
+REGISTRY_LOCK = threading.RLock()
 
 # Error log for background indexing failures
 INDEX_ERRORS: Dict[str, str] = {}
@@ -34,19 +67,83 @@ def get_registered_documents() -> List[DocumentMetadata]:
     return list(DOCUMENT_REGISTRY.values())
 
 
-def _rebuild_bm25_index():
-    all_chunks: List[DocumentChunk] = []
-    for clist in CHUNK_REGISTRY.values():
-        all_chunks.extend(clist)
-    bm25_engine.index_chunks(all_chunks)
-    return len(all_chunks)
+def visible_documents(session_id: Optional[str], indexed_only: bool = False) -> Dict[str, DocumentMetadata]:
+    return {
+        doc_id: meta
+        for doc_id, meta in list(DOCUMENT_REGISTRY.items())
+        if is_visible(meta, session_id) and (meta.indexed or not indexed_only)
+    }
 
 
+def _rebuild_bm25_index() -> int:
+    with REGISTRY_LOCK:
+        all_chunks: List[DocumentChunk] = []
+        for clist in list(CHUNK_REGISTRY.values()):
+            all_chunks.extend(clist)
+        bm25_engine.index_chunks(all_chunks)
+        return len(all_chunks)
+
+
+# Sidecar metadata (ownership + timestamps survive restarts) -----------------
+def _sidecar_path(doc_id: str) -> Path:
+    return settings.UPLOAD_DIR / f".{doc_id}.meta"
+
+
+def save_sidecar(meta: DocumentMetadata) -> None:
+    data = {
+        "session_id": meta.session_id,
+        "original_name": meta.original_name,
+        "uploaded_at": meta.uploaded_at,
+        "last_used_at": meta.last_used_at,
+        "sample_document": meta.sample_document,
+    }
+    try:
+        tmp = _sidecar_path(meta.id).with_suffix(".tmp")
+        tmp.write_text(json.dumps(data))
+        os.replace(tmp, _sidecar_path(meta.id))
+    except Exception as e:
+        print(f"[Documents] Could not write metadata for {meta.id}: {e}")
+
+
+def load_sidecar(doc_id: str) -> Optional[dict]:
+    path = _sidecar_path(doc_id)
+    if not path.exists():
+        return None
+    try:
+        return json.loads(path.read_text())
+    except Exception:
+        return None
+
+
+def delete_sidecar(doc_id: str) -> None:
+    try:
+        _sidecar_path(doc_id).unlink()
+    except FileNotFoundError:
+        pass
+    except Exception as e:
+        print(f"[Documents] Could not delete metadata for {doc_id}: {e}")
+
+
+def sanitize_filename(filename: str) -> str:
+    """Strips any client-supplied directory parts and unsafe characters."""
+    base = Path((filename or "").replace("\\", "/")).name
+    suffix = Path(base).suffix.lower()
+    stem = Path(base).stem
+    stem = re.sub(r"[^A-Za-z0-9._ ()\-]+", "_", stem).strip(" ._") or "upload"
+    return f"{stem[:120]}{suffix}"
+
+
+# Ingestion ------------------------------------------------------------------
 def ingest_file_sync(
     doc_id: str,
     file_path: Path,
     original_name: str,
     sample_document: bool = False,
+    session_id: Optional[str] = None,
+    uploaded_at: Optional[str] = None,
+    last_used_at: Optional[str] = None,
+    reuse_existing_vectors: bool = False,
+    require_registered: bool = False,
 ) -> DocumentMetadata:
     """Parses, cleans, chunks, and indexes a PDF, CSV, or JSON file synchronously."""
     suffix = file_path.suffix.lower()
@@ -57,6 +154,9 @@ def ingest_file_sync(
             chunk_overlap=settings.CHUNK_OVERLAP,
         )
         chunks = chunker.chunk_document(doc_id, parsed, ChunkingStrategy.FIXED_SIZE)
+        # Cite the user's file name, not the internal "doc_xxxxxxxx_" storage name
+        for c in chunks:
+            c.document_name = original_name
         total_units = parsed.total_pages
         file_type = "pdf"
         cleaning_stats = None
@@ -71,87 +171,148 @@ def ingest_file_sync(
     else:
         raise ValueError(f"Unsupported file type '{suffix}'. Allowed: .pdf, .csv, .json")
 
-    CHUNK_REGISTRY[doc_id] = chunks
-    vector_store.add_chunks(chunks)
-    _rebuild_bm25_index()
+    # Chunk IDs are deterministic, so on restart the vectors already in Chroma
+    # can be reused instead of re-embedding the whole upload directory.
+    already_embedded = False
+    if reuse_existing_vectors and chunks:
+        try:
+            got = vector_store.collection.get(where={"document_id": doc_id}, include=["metadatas"])
+            existing = dict(zip(got.get("ids") or [], got.get("metadatas") or []))
+        except Exception:
+            existing = {}
+        existing_ids = set(existing)
+        already_embedded = existing_ids == {c.chunk_id for c in chunks} and all(
+            (existing[c.chunk_id] or {}).get("document_name") == c.document_name for c in chunks
+        )
+        if existing_ids and not already_embedded:
+            vector_store.delete_document(doc_id)
+    if not already_embedded:
+        vector_store.add_chunks(chunks)
 
     now_dt = datetime.datetime.now(datetime.timezone.utc)
-    existing = DOCUMENT_REGISTRY.get(doc_id)
-    meta = DocumentMetadata(
-        id=doc_id,
-        filename=file_path.name,
-        original_name=original_name,
-        file_path=str(file_path),
-        file_size_bytes=file_path.stat().st_size,
-        total_pages=total_units,
-        chunk_count=len(chunks),
-        uploaded_at=existing.uploaded_at if existing else now_dt.isoformat(),
-        last_used_at=existing.last_used_at if existing else None,
-        upload_timestamp=existing.upload_timestamp if existing else now_dt.strftime("%Y-%m-%d %H:%M:%S"),
-        indexed=True,
-        chunking_strategy=ChunkingStrategy.FIXED_SIZE,
-        sample_document=sample_document,
-        file_type=file_type,
-        cleaning_stats=cleaning_stats,
-    )
-    DOCUMENT_REGISTRY[doc_id] = meta
+    with REGISTRY_LOCK:
+        existing = DOCUMENT_REGISTRY.get(doc_id)
+        if require_registered and existing is None:
+            # Deleted (by the user or TTL cleanup) while it was being indexed.
+            vector_store.delete_document(doc_id)
+            raise LookupError("Document was deleted while it was being indexed.")
+        meta = DocumentMetadata(
+            id=doc_id,
+            filename=file_path.name,
+            original_name=original_name,
+            file_path=str(file_path),
+            file_size_bytes=file_path.stat().st_size,
+            total_pages=total_units,
+            chunk_count=len(chunks),
+            uploaded_at=uploaded_at or (existing.uploaded_at if existing else now_dt.isoformat()),
+            last_used_at=last_used_at or (existing.last_used_at if existing else None),
+            upload_timestamp=existing.upload_timestamp if existing else now_dt.strftime("%Y-%m-%d %H:%M:%S"),
+            indexed=True,
+            chunking_strategy=ChunkingStrategy.FIXED_SIZE,
+            sample_document=sample_document,
+            file_type=file_type,
+            cleaning_stats=cleaning_stats,
+            session_id=session_id if session_id is not None else (existing.session_id if existing else None),
+        )
+        CHUNK_REGISTRY[doc_id] = chunks
+        DOCUMENT_REGISTRY[doc_id] = meta
+        _rebuild_bm25_index()
+    save_sidecar(meta)
     return meta
 
 
+_UPLOAD_NAME_RE = re.compile(rf"^({SAMPLE_DOC_ID}|doc_[0-9a-f]{{8}})_(.+)$")
+
+
 def rehydrate_documents_from_disk():
-    """Scans UPLOAD_DIR on startup and restores any existing PDF/CSV/JSON files into the registry and search indexes."""
+    """
+    Restores files in UPLOAD_DIR into the registry on startup, reusing their
+    existing vectors, then prunes vectors that belong to no restored document.
+    """
     if not settings.UPLOAD_DIR.exists():
         return
     for file_path in sorted(settings.UPLOAD_DIR.iterdir()):
-        if not file_path.is_file() or file_path.suffix.lower() not in SUPPORTED_EXTENSIONS:
+        if (
+            not file_path.is_file()
+            or file_path.name.startswith(".")
+            or file_path.suffix.lower() not in SUPPORTED_EXTENSIONS
+        ):
             continue
-        doc_filename = file_path.name
-        match = re.match(r"^(doc_[0-9a-f]{8,})_(.+)$", doc_filename)
+        match = _UPLOAD_NAME_RE.match(file_path.name)
         if match:
-            doc_id = match.group(1)
-            original_name = match.group(2)
+            doc_id, original_name = match.group(1), match.group(2)
         else:
             doc_id = f"doc_{uuid.uuid4().hex[:8]}"
-            original_name = doc_filename
+            original_name = file_path.name
 
         if doc_id in DOCUMENT_REGISTRY:
             continue
 
+        sidecar = load_sidecar(doc_id) or {}
+        is_sample = doc_id == SAMPLE_DOC_ID or bool(sidecar.get("sample_document"))
+        if is_sample:
+            session_id = None
+        elif "session_id" in sidecar:
+            session_id = sidecar["session_id"]
+        else:
+            session_id = UNOWNED_SESSION  # legacy upload with no owner record
+
         try:
-            ingest_file_sync(doc_id, file_path, original_name)
+            ingest_file_sync(
+                doc_id,
+                file_path,
+                sidecar.get("original_name") or original_name,
+                sample_document=is_sample,
+                session_id=session_id,
+                uploaded_at=sidecar.get("uploaded_at"),
+                last_used_at=sidecar.get("last_used_at"),
+                reuse_existing_vectors=True,
+            )
         except Exception as e:
             print(f"[Rehydrate] Warning skipping {file_path}: {e}")
 
     total_chunks = _rebuild_bm25_index()
+    pruned = vector_store.prune_documents_except(DOCUMENT_REGISTRY.keys())
+    if pruned:
+        print(f"[Rehydrate] Pruned vectors of {len(pruned)} documents no longer on disk.")
     if total_chunks:
         print(f"[Rehydrate] Restored {len(DOCUMENT_REGISTRY)} documents ({total_chunks} chunks).")
 
 
 def load_sample_dataset(force: bool = False) -> DocumentMetadata:
-    """Loads the bundled university_faq.csv dataset if not already present."""
-    for meta in DOCUMENT_REGISTRY.values():
-        if meta.original_name == SAMPLE_DATASET_PATH.name and not force:
-            return meta
+    """Loads the bundled university_faq.csv dataset (shared with all sessions) if not already present."""
+    existing = DOCUMENT_REGISTRY.get(SAMPLE_DOC_ID)
+    if existing and not force:
+        return existing
 
     if not SAMPLE_DATASET_PATH.exists():
         raise HTTPException(status_code=404, detail="Sample dataset not found on disk.")
 
-    doc_id = "doc_sample_faq"
-    dest_path = settings.UPLOAD_DIR / f"{doc_id}_{SAMPLE_DATASET_PATH.name}"
+    dest_path = settings.UPLOAD_DIR / f"{SAMPLE_DOC_ID}_{SAMPLE_DATASET_PATH.name}"
     if not dest_path.exists():
         shutil.copy2(SAMPLE_DATASET_PATH, dest_path)
 
     return ingest_file_sync(
-        doc_id=doc_id,
+        doc_id=SAMPLE_DOC_ID,
         file_path=dest_path,
         original_name=SAMPLE_DATASET_PATH.name,
         sample_document=True,
+        session_id=None,
+        reuse_existing_vectors=True,
     )
 
 
+def _get_visible_or_404(doc_id: str, session_id: str) -> DocumentMetadata:
+    meta = DOCUMENT_REGISTRY.get(doc_id)
+    if meta is None or not is_visible(meta, session_id):
+        raise HTTPException(status_code=404, detail="Document not found.")
+    return meta
+
+
+# Routes ---------------------------------------------------------------------
 @router.get("", response_model=List[DocumentMetadata])
-def list_documents():
-    return list(DOCUMENT_REGISTRY.values())
+def list_documents(x_session_id: Optional[str] = Header(default=None)):
+    return list(visible_documents(x_session_id).values())
 
 
 @router.post("/load-sample", response_model=DocumentMetadata)
@@ -161,8 +322,12 @@ def load_sample_dataset_endpoint():
 
 
 @router.post("/upload", response_model=DocumentMetadata)
-async def upload_document(file: UploadFile = File(...)):
-    filename = file.filename or "uploaded_file"
+async def upload_document(
+    file: UploadFile = File(...),
+    x_session_id: Optional[str] = Header(default=None),
+):
+    session_id = normalize_session_id(x_session_id)
+    filename = sanitize_filename(file.filename or "uploaded_file")
     suffix = Path(filename).suffix.lower()
     if suffix not in SUPPORTED_EXTENSIONS:
         raise HTTPException(
@@ -182,13 +347,12 @@ async def upload_document(file: UploadFile = File(...)):
                 if not chunk:
                     break
                 file_size += len(chunk)
-                if file_size > 25 * 1024 * 1024:  # 25 MB limit
-                    out.close()
-                    if save_path.exists():
-                        os.remove(save_path)
+                if file_size > MAX_UPLOAD_BYTES:
                     raise HTTPException(status_code=400, detail="File size exceeds 25MB limit.")
                 out.write(chunk)
     except HTTPException:
+        if save_path.exists():
+            os.remove(save_path)
         raise
     except Exception as e:
         if save_path.exists():
@@ -214,27 +378,33 @@ async def upload_document(file: UploadFile = File(...)):
         chunking_strategy=ChunkingStrategy.FIXED_SIZE,
         sample_document=False,
         file_type=suffix.lstrip("."),
+        session_id=session_id,
     )
-    DOCUMENT_REGISTRY[doc_id] = meta
+    with REGISTRY_LOCK:
+        DOCUMENT_REGISTRY[doc_id] = meta
+    save_sidecar(meta)
 
     def _background_index():
         import gc
         try:
-            updated = ingest_file_sync(doc_id, save_path, clean_original_name)
+            updated = ingest_file_sync(
+                doc_id, save_path, clean_original_name,
+                session_id=session_id, uploaded_at=meta.uploaded_at,
+                require_registered=True,
+            )
             gc.collect()
             print(f"[Upload] {clean_original_name}: indexed {updated.chunk_count} chunks.")
-        except ValueError as ve:
-            INDEX_ERRORS[doc_id] = str(ve)
-            DOCUMENT_REGISTRY.pop(doc_id, None)
-            if save_path.exists():
-                os.remove(save_path)
-            print(f"[Upload] {clean_original_name}: rejected — {ve}")
         except Exception as e:
             INDEX_ERRORS[doc_id] = str(e)
-            DOCUMENT_REGISTRY.pop(doc_id, None)
+            with REGISTRY_LOCK:
+                DOCUMENT_REGISTRY.pop(doc_id, None)
+                CHUNK_REGISTRY.pop(doc_id, None)
+            vector_store.delete_document(doc_id)
+            delete_sidecar(doc_id)
             if save_path.exists():
                 os.remove(save_path)
-            print(f"[Upload] {clean_original_name}: failed — {e}")
+            kind = "rejected" if isinstance(e, ValueError) else "failed"
+            print(f"[Upload] {clean_original_name}: {kind} — {e}")
 
     t = threading.Thread(target=_background_index, daemon=True)
     t.start()
@@ -243,43 +413,39 @@ async def upload_document(file: UploadFile = File(...)):
 
 
 @router.get("/status/{doc_id}")
-def get_index_status(doc_id: str):
+def get_index_status(doc_id: str, x_session_id: Optional[str] = Header(default=None)):
     """Poll endpoint: returns the current indexing state for a document."""
     if doc_id in INDEX_ERRORS:
         raise HTTPException(status_code=422, detail=INDEX_ERRORS[doc_id])
-    if doc_id not in DOCUMENT_REGISTRY:
-        raise HTTPException(status_code=404, detail="Document not found.")
-    doc = DOCUMENT_REGISTRY[doc_id]
+    doc = _get_visible_or_404(doc_id, x_session_id)
     return {"id": doc_id, "indexed": doc.indexed, "chunk_count": doc.chunk_count}
 
 
 @router.delete("/{doc_id}")
-def delete_document(doc_id: str):
-    if doc_id not in DOCUMENT_REGISTRY:
-        raise HTTPException(status_code=404, detail="Document not found.")
+def delete_document(doc_id: str, x_session_id: Optional[str] = Header(default=None)):
+    meta = _get_visible_or_404(doc_id, x_session_id)
+    if meta.session_id is None:
+        raise HTTPException(status_code=403, detail="The shared sample dataset cannot be deleted.")
 
     from app.services.cleanup_service import cleanup_manager
-    doc_name = DOCUMENT_REGISTRY[doc_id].original_name
-    success = cleanup_manager.delete_document_by_id(doc_id)
-    if not success:
+    doc_name = meta.original_name
+    if not cleanup_manager.delete_document_by_id(doc_id):
         raise HTTPException(status_code=404, detail="Document not found.")
 
     return {"status": "success", "message": f"Document {doc_name} deleted."}
 
 
 @router.get("/{doc_id}/chunks", response_model=List[DocumentChunk])
-def get_document_chunks(doc_id: str):
+def get_document_chunks(doc_id: str, x_session_id: Optional[str] = Header(default=None)):
+    _get_visible_or_404(doc_id, x_session_id)
     if doc_id not in CHUNK_REGISTRY:
         raise HTTPException(status_code=404, detail="Document chunks not found.")
     return CHUNK_REGISTRY[doc_id]
 
 
 @router.get("/{doc_id}/hierarchy", response_model=DocumentHierarchy)
-def get_document_hierarchy(doc_id: str):
-    if doc_id not in DOCUMENT_REGISTRY:
-        raise HTTPException(status_code=404, detail="Document not found.")
-
-    meta = DOCUMENT_REGISTRY[doc_id]
+def get_document_hierarchy(doc_id: str, x_session_id: Optional[str] = Header(default=None)):
+    meta = _get_visible_or_404(doc_id, x_session_id)
     if meta.file_type != "pdf":
         raise HTTPException(status_code=400, detail="Hierarchy tree is only supported for PDF documents.")
     parsed = parse_pdf(Path(meta.file_path))

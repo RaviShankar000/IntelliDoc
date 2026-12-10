@@ -9,12 +9,16 @@ from app.models.schemas import (
     RetrievalTraceStep
 )
 from app.retrieval import VectorStore, BM25SearchEngine, reciprocal_rank_fusion, ContextCompressor
-from app.reranking import Reranker
+from app.reranking import get_shared_reranker
 from app.rag.query_transformer import QueryTransformer
 from app.rag.answer_verifier import AnswerVerifier
 from app.rag.relevance_gate import select_relevant_evidence, insufficient_answer
 from app.llm import OpenRouterLLMClient
 from app.config import settings
+
+def _debug(msg: str) -> None:
+    if settings.DEBUG_MODE:
+        print(msg)
 
 def _deduplicate_chunks(chunks: List[DocumentChunk]) -> List[DocumentChunk]:
     """
@@ -48,7 +52,7 @@ class RAGPipeline:
         self.vector_store = vector_store
         self.bm25_engine = bm25_engine
         self.query_transformer = QueryTransformer()
-        self.reranker = Reranker()
+        self.reranker = get_shared_reranker()
         self.compressor = ContextCompressor()
         self.verifier = AnswerVerifier()
         self.llm_client = OpenRouterLLMClient()
@@ -100,7 +104,7 @@ class RAGPipeline:
                 technical_details=TechnicalDetails(
                     user_query=request.query,
                     vector_candidates_count=len(vector_chunks),
-                    llm_model=self.llm_client.model,
+                    llm_model="(skipped: no relevant evidence)",
                     verification_status="Insufficient Evidence",
                     trace_steps=trace_steps,
                     execution_time_ms=elapsed_ms
@@ -177,7 +181,7 @@ class RAGPipeline:
             document_ids=request.document_ids
         )
         vector_chunks = _deduplicate_chunks(vector_chunks)
-        print(f"[VECTOR SEARCH]\n{len(vector_chunks)} candidates")
+        _debug(f"[VECTOR SEARCH]\n{len(vector_chunks)} candidates")
         trace_steps.append(RetrievalTraceStep(
             step_number=2,
             title="Vector Similarity Search",
@@ -192,7 +196,7 @@ class RAGPipeline:
             document_ids=request.document_ids
         )
         bm25_chunks = _deduplicate_chunks(bm25_chunks)
-        print(f"[BM25]\n{len(bm25_chunks)} candidates")
+        _debug(f"[BM25]\n{len(bm25_chunks)} candidates")
         trace_steps.append(RetrievalTraceStep(
             step_number=3,
             title="BM25 Keyword Search",
@@ -208,7 +212,7 @@ class RAGPipeline:
             requested_document_ids=request.document_ids
         )
         fused_chunks = _deduplicate_chunks(fused_chunks)
-        print(f"[RRF]\n{len(fused_chunks)} candidates")
+        _debug(f"[RRF]\n{len(fused_chunks)} candidates")
         trace_steps.append(RetrievalTraceStep(
             step_number=4,
             title="Hybrid Rank Fusion (RRF)",
@@ -236,11 +240,11 @@ class RAGPipeline:
         )
         reranked_chunks = _deduplicate_chunks(reranked_chunks)
 
-        print(f"[RERANK]\n{len(reranked_chunks)} candidates")
+        _debug(f"[RERANK]\n{len(reranked_chunks)} candidates")
         if request.document_ids:
             all_match = all(c.document_id in request.document_ids for c in reranked_chunks)
             status_char = "✓" if all_match else "✗"
-            print(f"[VALIDATION]\nAll candidates belong to requested documents {status_char}")
+            _debug(f"[VALIDATION]\nAll candidates belong to requested documents {status_char}")
 
         trace_steps.append(RetrievalTraceStep(
             step_number=5,

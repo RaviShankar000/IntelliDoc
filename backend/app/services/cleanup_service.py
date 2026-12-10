@@ -44,15 +44,17 @@ class DocumentCleanupManager:
         Updates last_used_at timestamp for all documents that contributed
         to the final retrieved context set.
         """
-        from app.api.routes_documents import DOCUMENT_REGISTRY
+        from app.api.routes_documents import DOCUMENT_REGISTRY, save_sidecar
         
         now_dt = timestamp or datetime.datetime.now(datetime.timezone.utc)
         now_iso = now_dt.isoformat()
         updated_docs = []
 
         for doc_id in document_ids:
-            if doc_id in DOCUMENT_REGISTRY:
-                DOCUMENT_REGISTRY[doc_id].last_used_at = now_iso
+            meta = DOCUMENT_REGISTRY.get(doc_id)
+            if meta is not None:
+                meta.last_used_at = now_iso
+                save_sidecar(meta)  # keep TTL across restarts
                 updated_docs.append(doc_id)
                 if settings.DEBUG_MODE:
                     print(f"[DocumentUsage] Updated last_used_at for document_id={doc_id} to {now_iso}")
@@ -68,6 +70,9 @@ class DocumentCleanupManager:
         """
         Evaluates whether a given document has expired based on its last_used_at or uploaded_at.
         """
+        if meta.sample_document:
+            return False  # shared sample dataset is available to every session
+
         current_time = now or datetime.datetime.now(datetime.timezone.utc)
         ttl = ttl_seconds if ttl_seconds is not None else settings.DOCUMENT_TTL_SECONDS
 
@@ -90,40 +95,37 @@ class DocumentCleanupManager:
         from app.api.routes_documents import (
             DOCUMENT_REGISTRY,
             CHUNK_REGISTRY,
+            REGISTRY_LOCK,
             vector_store,
-            bm25_engine
+            delete_sidecar,
+            _rebuild_bm25_index,
         )
 
-        if doc_id not in DOCUMENT_REGISTRY:
-            return False
+        with REGISTRY_LOCK:
+            meta = DOCUMENT_REGISTRY.pop(doc_id, None)
+            if not meta:
+                return False
+            CHUNK_REGISTRY.pop(doc_id, None)
 
-        meta = DOCUMENT_REGISTRY.pop(doc_id, None)
-        if not meta:
-            return False
+            # 1. Re-index remaining active chunks in BM25
+            try:
+                _rebuild_bm25_index()
+            except Exception as e:
+                print(f"[DocumentCleanup] Warning reindexing BM25: {e}")
 
-        CHUNK_REGISTRY.pop(doc_id, None)
-
-        # 1. Remove associated ChromaDB vector chunks
+        # 2. Remove associated ChromaDB vector chunks
         try:
             vector_store.delete_document(doc_id)
         except Exception as e:
             print(f"[DocumentCleanup] Warning deleting vector chunks for {doc_id}: {e}")
 
-        # 2. Remove physical uploaded PDF file
+        # 3. Remove physical uploaded file and its metadata record
         if meta.file_path and Path(meta.file_path).exists():
             try:
                 os.remove(meta.file_path)
             except Exception as e:
                 print(f"[DocumentCleanup] Warning deleting file {meta.file_path}: {e}")
-
-        # 3. Re-index remaining active chunks in BM25
-        try:
-            all_remaining_chunks = []
-            for clist in CHUNK_REGISTRY.values():
-                all_remaining_chunks.extend(clist)
-            bm25_engine.index_chunks(all_remaining_chunks)
-        except Exception as e:
-            print(f"[DocumentCleanup] Warning reindexing BM25: {e}")
+        delete_sidecar(doc_id)
 
         print(f"[DocumentCleanup] Removed: document_id={doc_id}")
         return True
@@ -168,7 +170,8 @@ class DocumentCleanupManager:
                 await asyncio.sleep(settings.DOCUMENT_CLEANUP_INTERVAL_SECONDS)
                 if not self._is_running:
                     break
-                self.check_and_cleanup_expired()
+                # Deletion does blocking Chroma/file I/O: keep it off the event loop.
+                await asyncio.to_thread(self.check_and_cleanup_expired)
             except asyncio.CancelledError:
                 break
             except Exception as e:

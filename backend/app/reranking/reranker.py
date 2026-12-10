@@ -1,6 +1,6 @@
-import math
 import re
-from typing import List, Set
+import threading
+from typing import List, Optional, Set
 from app.models.schemas import DocumentChunk
 from app.config import settings
 
@@ -37,7 +37,9 @@ class Reranker:
 
             seen_keys.add(stable_key)
             seen_hashes.add(txt_hash)
-            unique_candidates.append(c)
+            # Score a copy: callers may pass shared registry chunks, and concurrent
+            # requests must not overwrite each other's rerank_score.
+            unique_candidates.append(c.model_copy())
 
         q_lower = query.lower()
         
@@ -99,3 +101,17 @@ class Reranker:
 
         reranked = sorted(unique_candidates, key=lambda x: x.rerank_score or -999.0, reverse=True)
         return reranked[:top_k]
+
+
+_shared_reranker: Optional[Reranker] = None
+_shared_lock = threading.Lock()
+
+
+def get_shared_reranker() -> Reranker:
+    """Process-wide reranker so the cross-encoder model is loaded into RAM once."""
+    global _shared_reranker
+    if _shared_reranker is None:
+        with _shared_lock:
+            if _shared_reranker is None:
+                _shared_reranker = Reranker()
+    return _shared_reranker

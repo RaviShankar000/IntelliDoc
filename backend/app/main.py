@@ -11,7 +11,10 @@ async def lifespan(app: FastAPI):
     # Startup Lifespan logic
     print(f"[{settings.PROJECT_NAME}] Starting server...")
     routes_documents.rehydrate_documents_from_disk()
-    if not routes_documents.DOCUMENT_REGISTRY and os.getenv("AUTO_LOAD_SAMPLE_DATASET", "true").lower() == "true":
+    if (
+        routes_documents.SAMPLE_DOC_ID not in routes_documents.DOCUMENT_REGISTRY
+        and os.getenv("AUTO_LOAD_SAMPLE_DATASET", "true").lower() == "true"
+    ):
         try:
             routes_documents.load_sample_dataset()
             print("[Startup] Auto-loaded default University FAQ dataset.")
@@ -26,7 +29,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title=settings.PROJECT_NAME,
     version=settings.VERSION,
-    description="Agentic AI Document Research Assistant demonstrating Advanced RAG, LangChain, LangGraph, OpenRouter, and PageIndex/RLM modes.",
+    description="Agentic AI document research assistant: hybrid retrieval (ChromaDB + BM25 + RRF), cross-encoder reranking, a relevance gate and answer verification. Built without LangChain/LangGraph.",
     lifespan=lifespan
 )
 
@@ -68,8 +71,10 @@ for orig in cors_origins:
 app.add_middleware(
     CORSMiddleware,
     allow_origins=parsed_origins,
-    allow_origin_regex=r"https://.*\.vercel\.app",
-    allow_credentials=True,
+    # Only this project's Vercel deployments (incl. preview URLs), not every *.vercel.app site.
+    allow_origin_regex=os.getenv("ALLOWED_ORIGIN_REGEX", r"https://intellidoc[a-z0-9-]*\.vercel\.app"),
+    # No cookies or HTTP auth are used; sessions travel in the X-Session-Id header.
+    allow_credentials=False,
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS", "HEAD", "PATCH"],
     allow_headers=["*"],
     expose_headers=["*"],

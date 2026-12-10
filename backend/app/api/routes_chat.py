@@ -1,16 +1,21 @@
 import json
+import re
 import asyncio
-from typing import List
-from fastapi import APIRouter, HTTPException
+from typing import List, Optional
+from pathlib import Path
+from fastapi import APIRouter, HTTPException, Header
 from fastapi.responses import StreamingResponse
-from app.models.schemas import ChatRequest, ChatResponse, RetrievalMode, DocumentChunk
-from app.api.routes_documents import vector_store, bm25_engine, CHUNK_REGISTRY, DOCUMENT_REGISTRY
+from fastapi.concurrency import run_in_threadpool
+from app.config import settings
+from app.models.schemas import ChatRequest, ChatResponse, RetrievalMode, DocumentChunk, RetrievalTraceStep
+from app.api.routes_documents import (
+    vector_store, bm25_engine, CHUNK_REGISTRY, DOCUMENT_REGISTRY, visible_documents,
+)
 from app.rag import RAGPipeline
 from app.agents import AgenticRAGGraph
 from app.pageindex import StructureAwareRetriever
 from app.rlm import RLMContextExplorer
 from app.ingestion import parse_pdf
-from pathlib import Path
 
 router = APIRouter(prefix="/api/chat", tags=["Chat"])
 
@@ -19,7 +24,10 @@ agentic_graph = AgenticRAGGraph(vector_store=vector_store, bm25_engine=bm25_engi
 structure_retriever = StructureAwareRetriever()
 rlm_explorer = RLMContextExplorer()
 
-import re
+
+def _debug(msg: str) -> None:
+    if settings.DEBUG_MODE:
+        print(msg)
 
 def normalize_name(name: str) -> str:
     name_clean = name.lower()
@@ -93,76 +101,101 @@ def resolve_document_filter(query: str, registry: dict) -> List[str]:
 
     return matched_ids
 
-def get_all_active_chunks() -> List[DocumentChunk]:
-    all_chunks = []
-    for clist in CHUNK_REGISTRY.values():
-        all_chunks.extend(clist)
-    return all_chunks
+def scope_request(request: ChatRequest, session_id: Optional[str] = None) -> None:
+    """
+    Restricts the request to documents this session can see (its own uploads plus
+    shared sample data) and resolves explicit document references in the query.
+    Always leaves request.document_ids set to a non-empty list of visible,
+    indexed document IDs, so retrieval can never reach another session's
+    documents or stale vectors that are not in the registry.
+    """
+    visible = visible_documents(session_id, indexed_only=True)
+    if not visible:
+        raise HTTPException(status_code=400, detail="No indexed documents available. Please upload a PDF, CSV, or JSON file.")
 
-@router.post("", response_model=ChatResponse)
-def handle_chat_request(request: ChatRequest):
-    
-    print(f"\n[QUERY]\n{request.query}")
-    
-    # 1. Document Name Resolution from Query Text
+    scoped_ids: List[str] = []
+    if request.document_ids:
+        scoped_ids = [d for d in request.document_ids if d in visible]
+        if not scoped_ids:
+            raise HTTPException(status_code=404, detail="The selected documents were not found or are still indexing.")
+
+    _debug(f"\n[QUERY]\n{request.query}")
     q_lower = request.query.lower()
     if any(phrase in q_lower for phrase in ["all uploaded documents", "my uploaded documents", "all documents"]):
-        request.document_ids = None
-        print("[DOCUMENT RESOLUTION]\nDetected broad scope: searching all documents.")
+        scoped_ids = []
+        _debug("[DOCUMENT RESOLUTION]\nDetected broad scope: searching all documents.")
     else:
-        resolved_doc_ids = resolve_document_filter(request.query, DOCUMENT_REGISTRY)
-        if resolved_doc_ids:
-            request.document_ids = resolved_doc_ids
-            request.user_scoped = True  # User explicitly named a document — relax relevance gate
-            doc_names = [DOCUMENT_REGISTRY[d].original_name for d in resolved_doc_ids]
+        resolved = resolve_document_filter(request.query, visible)
+        if resolved:
+            scoped_ids = resolved
+            request.user_scoped = True  # user explicitly named a document — relax relevance gate
+            doc_names = [visible[d].original_name for d in resolved]
             from app.rag.query_transformer import QueryTransformer
             cleaned_q, _ = QueryTransformer.strip_document_references(request.query, doc_names)
             if cleaned_q:
                 request.query = cleaned_q
-            # Log resolution steps clearly
-            print(f"[DOCUMENT RESOLUTION]\nDetected document reference in query: {doc_names}")
-            print(f"[DOCUMENT MATCH]\n{doc_names}")
-            print(f"[DOCUMENT ID]\n{resolved_doc_ids}")
-            print(f"[RETRIEVAL SCOPE]\ndocument_id={resolved_doc_ids}")
-            
-    all_chunks = get_all_active_chunks()
-    if not all_chunks:
-        raise HTTPException(status_code=400, detail="No indexed documents available. Please upload a PDF.")
+            _debug(f"[DOCUMENT RESOLUTION]\n{doc_names} -> {resolved}")
 
-    # Apply document scoping to all active chunks
-    all_doc_ids = set(DOCUMENT_REGISTRY.keys())
-    if request.document_ids:
-        active_chunks = [c for c in all_chunks if c.document_id in request.document_ids]
-        # user_scoped=True if request already had doc IDs that cover only a subset of docs
-        # (This handles frontend selecting a specific document from the UI)
-        if not request.user_scoped and set(request.document_ids) != all_doc_ids:
+    if scoped_ids:
+        # A UI selection of a subset of documents also counts as an explicit scope
+        if not request.user_scoped and set(scoped_ids) != set(visible):
             request.user_scoped = True
-            print(f"[SCOPE] user_scoped=True (subset of {len(all_doc_ids)} docs)")
+        request.document_ids = scoped_ids
     else:
-        active_chunks = all_chunks
+        request.document_ids = list(visible.keys())
+
+
+def _run_structure_aware(request: ChatRequest) -> ChatResponse:
+    """Structure-aware navigation needs a PDF heading tree; other files fall back to Advanced RAG."""
+    pdf_ids = [
+        d for d in request.document_ids
+        if d in DOCUMENT_REGISTRY and DOCUMENT_REGISTRY[d].file_type == "pdf"
+        and Path(DOCUMENT_REGISTRY[d].file_path).exists()
+    ]
+    if not pdf_ids:
+        response = rag_pipeline.run_advanced_rag(request)
+        response.technical_details.trace_steps.insert(0, RetrievalTraceStep(
+            step_number=0,
+            title="Structure-Aware Mode Unavailable",
+            description="No PDF in scope (structure navigation needs PDF headings); answered with Advanced RAG instead.",
+            status="warning",
+        ))
+        for i, st in enumerate(response.technical_details.trace_steps, start=1):
+            st.step_number = i
+        return response
+
+    # Prefer the PDF whose chunks best match the question
+    if len(pdf_ids) > 1:
+        top = bm25_engine.search(request.query, top_k=1, document_ids=pdf_ids)
+        target_doc_id = top[0].document_id if top else pdf_ids[0]
+    else:
+        target_doc_id = pdf_ids[0]
+
+    meta = DOCUMENT_REGISTRY[target_doc_id]
+    parsed = parse_pdf(Path(meta.file_path))
+    hierarchy = structure_retriever.build_hierarchy(parsed, target_doc_id)
+    doc_chunks = list(CHUNK_REGISTRY.get(target_doc_id, []))
+    scoped = request.model_copy(update={"document_ids": [target_doc_id]})
+    return structure_retriever.run_structure_aware_rag(scoped, hierarchy, doc_chunks)
+
+
+def handle_chat_request(request: ChatRequest, session_id: Optional[str] = None) -> ChatResponse:
+    scope_request(request, session_id)
 
     mode = request.retrieval_mode
-
     if mode == RetrievalMode.BASIC_RAG:
         response = rag_pipeline.run_basic_rag(request)
-        
-    elif mode == RetrievalMode.ADVANCED_RAG:
-        response = rag_pipeline.run_advanced_rag(request)
-        
     elif mode == RetrievalMode.AGENTIC_RAG:
         response = agentic_graph.run(request)
-        
     elif mode == RetrievalMode.STRUCTURE_AWARE:
-        target_doc_id = request.document_ids[0] if request.document_ids else list(DOCUMENT_REGISTRY.keys())[0]
-        meta = DOCUMENT_REGISTRY[target_doc_id]
-        parsed = parse_pdf(Path(meta.file_path))
-        hierarchy = structure_retriever.build_hierarchy(parsed, target_doc_id)
-        doc_chunks = CHUNK_REGISTRY.get(target_doc_id, active_chunks)
-        response = structure_retriever.run_structure_aware_rag(request, hierarchy, doc_chunks)
-        
+        response = _run_structure_aware(request)
     elif mode == RetrievalMode.RLM_MODE:
+        allowed = set(request.document_ids)
+        active_chunks: List[DocumentChunk] = []
+        for doc_id, clist in list(CHUNK_REGISTRY.items()):
+            if doc_id in allowed:
+                active_chunks.extend(clist)
         response = rlm_explorer.run_rlm_exploration(request, active_chunks)
-
     else:
         response = rag_pipeline.run_advanced_rag(request)
 
@@ -175,8 +208,13 @@ def handle_chat_request(request: ChatRequest):
 
     return response
 
+
+@router.post("", response_model=ChatResponse)
+def chat_endpoint(request: ChatRequest, x_session_id: Optional[str] = Header(default=None)):
+    return handle_chat_request(request, x_session_id)
+
 @router.post("/stream")
-async def handle_chat_stream(request: ChatRequest):
+async def handle_chat_stream(request: ChatRequest, x_session_id: Optional[str] = Header(default=None)):
     """
     Streams Server-Sent Events (SSE) broadcasting real-time progress steps
     and final JSON payload to the React frontend.
@@ -188,7 +226,12 @@ async def handle_chat_stream(request: ChatRequest):
         yield f"data: {json.dumps({'type': 'status', 'step': 'Retrieving Context', 'message': 'Performing hybrid dense vector and sparse BM25 search...'})}\n\n"
         await asyncio.sleep(0.1)
 
-        response = handle_chat_request(request)
+        try:
+            # Blocking pipeline work must not run on the event loop
+            response = await run_in_threadpool(handle_chat_request, request, x_session_id)
+        except HTTPException as e:
+            yield f"data: {json.dumps({'type': 'error', 'message': e.detail})}\n\n"
+            return
 
         yield f"data: {json.dumps({'type': 'status', 'step': 'Reranking & Verification', 'message': 'Cross-encoder reranking and source grounding verified.'})}\n\n"
         await asyncio.sleep(0.1)

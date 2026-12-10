@@ -11,10 +11,12 @@ from app.models.schemas import (
     RetrievalTraceStep
 )
 from app.retrieval import VectorStore, BM25SearchEngine, reciprocal_rank_fusion, ContextCompressor
-from app.reranking import Reranker
+from app.reranking import get_shared_reranker
+from app.retrieval.bm25_search import tokenize
+from app.config import settings
 from app.rag.answer_verifier import AnswerVerifier
-from app.rag.relevance_gate import select_relevant_evidence
-from app.llm import OpenRouterLLMClient
+from app.rag.relevance_gate import select_relevant_evidence, CE_ABSOLUTE_ACCEPT
+from app.llm import OpenRouterLLMClient, EXACT_REFUSAL_MESSAGE
 
 # Define LangGraph Agent State
 class AgentState(TypedDict):
@@ -45,14 +47,14 @@ class AgenticRAGGraph:
     ):
         self.vector_store = vector_store
         self.bm25_engine = bm25_engine
-        self.reranker = Reranker()
+        self.reranker = get_shared_reranker()
         self.compressor = ContextCompressor()
         self.verifier = AnswerVerifier()
         self.llm_client = OpenRouterLLMClient()
 
     def run(self, request: ChatRequest) -> ChatResponse:
         """
-        Executes the LangGraph Agentic workflow.
+        Executes the agentic workflow (LangGraph-style state machine, implemented without the langgraph package).
         """
         start_time = time.time()
         
@@ -68,7 +70,7 @@ class AgenticRAGGraph:
             "citations": [],
             "verification_status": "Pending",
             "iteration_count": 0,
-            "max_iterations": 3,
+            "max_iterations": max(1, settings.MAX_AGENT_ITERATIONS),
             "is_complex": False,
             "trace_steps": [],
             "document_ids": request.document_ids,
@@ -90,18 +92,18 @@ class AgenticRAGGraph:
         # Step 3: Multi-step Iterative Retrieval Loop
         while state["iteration_count"] < state["max_iterations"]:
             state["iteration_count"] += 1
-            
-            # Retrieve & Rerank Node
+
+            # Retrieve & Rerank Node (candidate depth widens on each retry)
             state = self._node_retrieve_and_rerank(state)
-            
+
             # Check Context Sufficiency Node
             is_enough = self._node_check_context(state)
-            
             if is_enough or state["iteration_count"] >= state["max_iterations"]:
                 break
-            else:
-                # Add re-retrieval query variant for next iteration
-                state["sub_queries"].append(f"{state['user_query']} additional details reasons background")
+
+            # Re-plan: add a genuinely different query variant for the next pass.
+            if not self._node_replan(state):
+                break  # nothing new to try; another identical pass would not help
 
         # Step 4: Context Compression Node
         state = self._node_compress_context(state)
@@ -148,7 +150,7 @@ class AgenticRAGGraph:
 
         state["trace_steps"].append(RetrievalTraceStep(
             step_number=len(state["trace_steps"]) + 1,
-            title="LangGraph: Analyze Query",
+            title="Agent: Analyze Query",
             description=f"Evaluated query complexity: {'Complex Multi-part' if is_complex else 'Standard Single-focus'}.",
             detail={"is_complex": is_complex}
         ))
@@ -172,32 +174,59 @@ class AgenticRAGGraph:
         state["sub_queries"] = sub_qs
         state["trace_steps"].append(RetrievalTraceStep(
             step_number=len(state["trace_steps"]) + 1,
-            title="LangGraph: Query Decomposition",
+            title="Agent: Query Decomposition",
             description=f"Decomposed complex query into {len(sub_qs)} targeted sub-queries.",
             detail={"sub_queries": sub_qs}
         ))
         return state
 
+    def _node_replan(self, state: AgentState) -> bool:
+        """
+        Adds one new retrieval variant per retry:
+          retry 1 -> keyword-only form of the question (helps BM25 / exact terms)
+          retry 2 -> individual key terms, which can surface sections that use
+                     only one of the words
+        Returns False when no new variant can be produced.
+        """
+        keywords = [t for t in tokenize(state["user_query"]) if len(t) > 2]
+        existing = {q.lower() for q in state["sub_queries"]}
+        candidates = []
+        if keywords:
+            candidates.append(" ".join(keywords))
+            candidates.extend(keywords)
+        for cand in candidates:
+            if cand.lower() not in existing:
+                state["sub_queries"].append(cand)
+                state["trace_steps"].append(RetrievalTraceStep(
+                    step_number=len(state["trace_steps"]) + 1,
+                    title="Agent: Re-plan Retrieval",
+                    description=f"Evidence insufficient; adding query variant '{cand}' and widening the candidate pool.",
+                    detail={"new_sub_query": cand}
+                ))
+                return True
+        return False
+
     def _node_retrieve_and_rerank(self, state: AgentState) -> AgentState:
         all_retrieved: Dict[str, DocumentChunk] = {}
+        depth = 15 * state["iteration_count"]
 
         for sub_q in state["sub_queries"]:
-            vec_res = self.vector_store.search(sub_q, top_k=15, document_ids=state["document_ids"])
-            bm_res = self.bm25_engine.search(sub_q, top_k=15, document_ids=state["document_ids"])
+            vec_res = self.vector_store.search(sub_q, top_k=depth, document_ids=state["document_ids"])
+            bm_res = self.bm25_engine.search(sub_q, top_k=depth, document_ids=state["document_ids"])
             fused = reciprocal_rank_fusion(
-                vec_res, 
-                bm_res, 
-                top_k=15, 
+                vec_res,
+                bm_res,
+                top_k=depth,
                 requested_document_ids=state["document_ids"]
             )
 
             for c in fused:
-                all_retrieved[c.chunk_id] = c
+                all_retrieved.setdefault(c.chunk_id, c)
 
         candidate_pool = list(all_retrieved.values())
         state["retrieved_chunks"] = candidate_pool
 
-        # Rerank combined evidence pool
+        # Rerank combined evidence pool against the original question
         reranked = self.reranker.rerank(
             query=state["user_query"],
             candidate_chunks=candidate_pool,
@@ -216,22 +245,25 @@ class AgenticRAGGraph:
 
         state["trace_steps"].append(RetrievalTraceStep(
             step_number=len(state["trace_steps"]) + 1,
-            title=f"LangGraph: Retrieve & Rerank (Iter {state['iteration_count']})",
-            description=f"Collected {len(candidate_pool)} chunks across sub-queries and reranked to top {len(reranked)}.",
-            detail={"pool_size": len(candidate_pool), "reranked_size": len(reranked)}
+            title=f"Agent: Retrieve & Rerank (Iter {state['iteration_count']})",
+            description=f"Collected {len(candidate_pool)} chunks across {len(state['sub_queries'])} sub-queries (depth {depth}) and kept {len(reranked)} relevant.",
+            detail={"pool_size": len(candidate_pool), "reranked_size": len(reranked), "depth": depth}
         ))
         return state
 
     def _node_check_context(self, state: AgentState) -> bool:
         if not state["reranked_chunks"]:
-            return False
-        # Context is sufficient if we have at least 2 high-confidence chunks
-        top_score = state["reranked_chunks"][0].rerank_score or 0.0
-        sufficient = top_score > 0.4 or len(state["reranked_chunks"]) >= 3
-        
+            sufficient, top_score = False, None
+        else:
+            top_score = state["reranked_chunks"][0].rerank_score or 0.0
+            # Cross-encoder scores are logits (~ -10..+10): a non-negative top score
+            # is a confident match. The term-density fallback scorer is 0..~3.
+            strong = CE_ABSOLUTE_ACCEPT if self.reranker._cross_encoder is not None else 0.4
+            sufficient = top_score >= strong or len(state["reranked_chunks"]) >= 2
+
         state["trace_steps"].append(RetrievalTraceStep(
             step_number=len(state["trace_steps"]) + 1,
-            title=f"LangGraph: Evidence Sufficiency Check",
+            title="Agent: Evidence Sufficiency Check",
             description=f"Sufficiency evaluation: {'Sufficient' if sufficient else 'Insufficient — requesting secondary retrieval'}.",
             detail={"sufficient": sufficient, "top_rerank_score": top_score}
         ))
@@ -245,7 +277,7 @@ class AgenticRAGGraph:
         state["compressed_context"] = compressed
         state["trace_steps"].append(RetrievalTraceStep(
             step_number=len(state["trace_steps"]) + 1,
-            title="LangGraph: Contextual Compression",
+            title="Agent: Contextual Compression",
             description=f"Compressed context to {len(compressed)} key evidence passages.",
             detail={"compressed_count": len(compressed)}
         ))
@@ -269,7 +301,7 @@ class AgenticRAGGraph:
         state["citations"] = citations
         state["trace_steps"].append(RetrievalTraceStep(
             step_number=len(state["trace_steps"]) + 1,
-            title="LangGraph: Agent Synthesis",
+            title="Agent: Agent Synthesis",
             description=f"Generated multi-evidence answer with {len(citations)} citations.",
             detail={"citations_count": len(citations)}
         ))
@@ -284,8 +316,10 @@ class AgenticRAGGraph:
             requested_document_ids=state["document_ids"]
         )
         if not ver["grounded"] and "Contaminated" in ver["status"]:
-            state["answer"] = f"Error: Grounding verification failed. {ver['reason']}"
+            state["answer"] = EXACT_REFUSAL_MESSAGE
             state["citations"] = []
+            state["compressed_context"] = []
+            ver = {**ver, "status": "Insufficient Evidence"}
 
         # Safeguard: if answer indicates insufficient evidence, clear citations list
         ans_lower = state["answer"].lower()
@@ -295,7 +329,7 @@ class AgenticRAGGraph:
         state["verification_status"] = ver["status"]
         state["trace_steps"].append(RetrievalTraceStep(
             step_number=len(state["trace_steps"]) + 1,
-            title="LangGraph: Claim Verification",
+            title="Agent: Claim Verification",
             description=f"Verification result: {ver['status']}.",
             detail=ver
         ))

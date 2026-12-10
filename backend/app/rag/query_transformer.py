@@ -62,22 +62,19 @@ class QueryTransformer:
         if len(query_strip.split()) > 7:
             return query_strip
 
-        # Handle common short follow-up patterns
-        q_lower = query_strip.lower()
-        if q_lower in ["what was the fix?", "how to fix it?", "what is the solution?"]:
-            return "What resolution or fix is recommended for reported system errors and code diagnostic failures?"
-        
-        if q_lower in ["what was revenue?", "what is the revenue?", "show revenue"]:
-            return "What was the company's total annual and quarterly revenue financial breakdown for 2025 and 2024?"
-            
-        if q_lower in ["what are the risks?", "risk factors", "risks"]:
-            return "What are the main regulatory compliance and data security risk factors reported by the company?"
-
-        # If context history exists, append key context keywords
+        # Short follow-ups ("what about fees?") borrow a few content words from the
+        # most recent user turns so retrieval has enough context. Ordered and
+        # de-duplicated deterministically (most recent turn first).
         if history_context:
-            recent_terms = " ".join(history_context[-2:])
-            keywords = re.findall(r'[a-zA-Z0-9]+', recent_terms)
-            unique_kw = list(set([k for k in keywords if len(k) > 4]))[:3]
+            stop = {"about", "which", "there", "their", "these", "those", "would", "could", "should", "what", "where"}
+            current = {w.lower() for w in re.findall(r"[a-zA-Z0-9]+", query_strip)}
+            unique_kw: List[str] = []
+            for turn in reversed(history_context[-2:]):
+                for k in re.findall(r"[a-zA-Z0-9]+", turn):
+                    kl = k.lower()
+                    if len(kl) > 4 and kl not in stop and kl not in current and kl not in unique_kw:
+                        unique_kw.append(kl)
+            unique_kw = unique_kw[:3]
             if unique_kw:
                 return f"{query_strip} ({' '.join(unique_kw)})"
 

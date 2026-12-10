@@ -69,7 +69,17 @@ class Settings(BaseModel):
     DOCUMENT_CLEANUP_INTERVAL_SECONDS: int = Field(default_factory=lambda: int(os.getenv("DOCUMENT_CLEANUP_INTERVAL_SECONDS", "15")))
     
     # Debug & Environment
-    DEBUG_MODE: bool = Field(default_factory=lambda: os.getenv("DEBUG_MODE", "True").lower() == "true")
+    # Off by default: debug logging prints user queries and document snippets.
+    DEBUG_MODE: bool = Field(default_factory=lambda: os.getenv("DEBUG_MODE", "false").lower() == "true")
+
+    # Relevance gate thresholds (cross-encoder logit / cosine similarity scales).
+    # Calibrated on a small hand-labelled set; override per deployment if needed.
+    GATE_CE_ACCEPT: float = Field(default_factory=lambda: float(os.getenv("GATE_CE_ACCEPT", "0.0")))
+    GATE_CE_SCOPED_MIN: float = Field(default_factory=lambda: float(os.getenv("GATE_CE_SCOPED_MIN", "-8.5")))
+    GATE_CE_ENTITY_MIN: float = Field(default_factory=lambda: float(os.getenv("GATE_CE_ENTITY_MIN", "-8.0")))
+    GATE_COSINE_STRONG: float = Field(default_factory=lambda: float(os.getenv("GATE_COSINE_STRONG", "0.38")))
+    GATE_COSINE_SCOPED: float = Field(default_factory=lambda: float(os.getenv("GATE_COSINE_SCOPED", "0.20")))
+    GATE_CONTROL_GAP: float = Field(default_factory=lambda: float(os.getenv("GATE_CONTROL_GAP", "4.7")))
 
 settings = Settings()
 

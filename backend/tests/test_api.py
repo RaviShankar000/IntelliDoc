@@ -4,6 +4,19 @@ from app.main import app
 
 client = TestClient(app)
 
+
+def wait_until_indexed(doc_id, headers=None, timeout=60):
+    """Uploads are indexed in a background thread; poll like the frontend does."""
+    import time
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        r = client.get(f"/api/documents/status/{doc_id}", headers=headers or {})
+        assert r.status_code == 200, r.text
+        if r.json()["indexed"]:
+            return
+        time.sleep(0.2)
+    raise AssertionError(f"{doc_id} was not indexed within {timeout}s")
+
 def test_health_check_endpoint():
     response = client.get("/api/health")
     assert response.status_code == 200
@@ -26,10 +39,12 @@ def test_chat_advanced_rag():
     pdf_bytes = doc.write()
     doc.close()
 
-    client.post(
+    up = client.post(
         "/api/documents/upload",
         files={"file": ("Sample_Report.pdf", io.BytesIO(pdf_bytes), "application/pdf")}
     )
+    assert up.status_code == 200
+    wait_until_indexed(up.json()["id"])
 
     payload = {
         "query": "What was the company revenue in Q3 2025?",

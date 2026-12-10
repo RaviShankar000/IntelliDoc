@@ -30,6 +30,9 @@ class DocumentMetadata(BaseModel):
     sample_document: bool = False
     file_type: str = "pdf"
     cleaning_stats: Optional[Dict[str, int]] = None
+    # Owning browser session. None = shared with everyone (bundled sample dataset).
+    # Never serialised in API responses.
+    session_id: Optional[str] = Field(default=None, exclude=True)
 
 class DocumentChunk(BaseModel):
     chunk_id: str

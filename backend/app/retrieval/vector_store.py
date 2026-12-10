@@ -175,6 +175,28 @@ class VectorStore:
         except Exception:
             return []
 
+    def prune_documents_except(self, keep_document_ids) -> List[str]:
+        """
+        Deletes vectors whose document_id is not in `keep_document_ids`.
+        Run at startup so vectors left behind by deleted/expired documents (or by
+        earlier test runs) can never be retrieved again.
+        """
+        keep = set(keep_document_ids)
+        try:
+            metas = self.collection.get(include=["metadatas"]).get("metadatas") or []
+        except Exception as e:
+            print(f"[VectorStore] Prune scan failed: {e}")
+            return []
+        stale = sorted({m.get("document_id") for m in metas if m and m.get("document_id") not in keep})
+        if stale:
+            with _INDEX_LOCK:
+                try:
+                    self.collection.delete(where={"document_id": {"$in": stale}})
+                except Exception as e:
+                    print(f"[VectorStore] Prune delete failed: {e}")
+                    return []
+        return stale
+
     def delete_document(self, document_id: str):
         try:
             self.collection.delete(where={"document_id": document_id})

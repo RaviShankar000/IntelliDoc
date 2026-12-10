@@ -1,22 +1,30 @@
 import time
-import re
-from typing import List, Dict, Any, Optional
+from collections import defaultdict
+from typing import List, Dict, Tuple
 from app.models.schemas import (
     RetrievalMode,
     ChatRequest,
     ChatResponse,
     DocumentChunk,
-    TechnicalDetails,
     RetrievalTraceStep
 )
 from app.llm import OpenRouterLLMClient
+from app.retrieval.bm25_search import tokenize
+
 
 class RLMContextExplorer:
     """
-    Experimental RLM (Recursive Language Modeling / Active Large Context Exploration) engine.
-    Instead of blindly stuffing a huge context into the prompt, the model actively executes
-    sandboxed inspection tools ('search_context', 'slice_pages', 'inspect_section') to explore
-    and process only relevant pieces.
+    Experimental RLM-style (active context exploration) mode.
+
+    Instead of one similarity search, a deterministic controller explores the
+    mounted document context with two tools:
+      - search_context(term): exact-term scan over every chunk
+      - slice_pages(doc, start, end): pull neighbouring pages of the best hit
+    The explored slice then goes through the shared relevance gate, grounded
+    generation and verification.
+
+    NOTE: the controller is heuristic (keyword-driven); the LLM does not choose
+    the tool calls itself.
     """
     def __init__(self):
         self.llm_client = OpenRouterLLMClient()
@@ -27,97 +35,97 @@ class RLMContextExplorer:
         request: ChatRequest,
         all_doc_chunks: List[DocumentChunk]
     ) -> ChatResponse:
+        from app.rag.grounded_answer import answer_from_candidates
+
         start_time = time.time()
         trace_steps: List[RetrievalTraceStep] = []
 
-        # Step 1: Initialize Root Context Sandbox
-        total_chars = sum(len(c.text) for c in all_doc_chunks)
-        trace_steps.append(RetrievalTraceStep(
-            step_number=1,
-            title="RLM Sandbox: Mount External Document Context",
-            description=f"Mounted {len(all_doc_chunks)} chunks ({total_chars} chars) into interactive context sandbox.",
-            detail={"total_chunks": len(all_doc_chunks), "total_chars": total_chars}
-        ))
-
-        # Tool Suite
-        def tool_search_context(query_term: str) -> List[DocumentChunk]:
-            q_low = query_term.lower()
-            return [c for c in all_doc_chunks if q_low in c.text.lower()][:4]
-
-        def tool_slice_pages(start_p: int, end_p: int) -> List[DocumentChunk]:
-            return [c for c in all_doc_chunks if start_p <= c.page_number <= end_p]
-
-        # Step 2: Root Controller Planning & Tool Execution Loop
-        selected_chunks: List[DocumentChunk] = []
-        q_lower = request.query.lower()
-
-        # Tool Execution 1: Search Context Tool
-        step_search = tool_search_context(request.query.split()[0] if request.query.split() else "")
-        if not step_search:
-            step_search = tool_search_context("revenue") or tool_search_context("error") or all_doc_chunks[:3]
-
-        trace_steps.append(RetrievalTraceStep(
-            step_number=2,
-            title="RLM Tool Execution: call('search_context')",
-            description=f"Root LLM executed tool search_context('{request.query[:30]}...'), returned {len(step_search)} snippets.",
-            detail={"action": "search_context", "matched_count": len(step_search)}
-        ))
-        selected_chunks.extend(step_search)
-
-        # Tool Execution 2: Slice Pages Tool
-        if step_search:
-            target_page = step_search[0].page_number
-            sliced = tool_slice_pages(target_page, target_page + 1)
+        def step(title: str, description: str, detail: dict) -> None:
             trace_steps.append(RetrievalTraceStep(
-                step_number=3,
-                title=f"RLM Tool Execution: call('slice_pages', start={target_page}, end={target_page+1})",
-                description=f"Root LLM sliced surrounding context pages {target_page}-{target_page+1}, returned {len(sliced)} chunks.",
-                detail={"action": "slice_pages", "sliced_count": len(sliced)}
+                step_number=len(trace_steps) + 1, title=title, description=description, detail=detail
             ))
-            selected_chunks.extend(sliced)
 
-        # Deduplicate selected chunks
-        seen_ids = set()
-        unique_selected = []
-        for c in selected_chunks:
-            if c.chunk_id not in seen_ids:
-                seen_ids.add(c.chunk_id)
-                unique_selected.append(c)
+        total_chars = sum(len(c.text) for c in all_doc_chunks)
+        step(
+            "RLM Sandbox: Mount Document Context",
+            f"Mounted {len(all_doc_chunks)} chunks ({total_chars} chars) for exploration.",
+            {"total_chunks": len(all_doc_chunks), "total_chars": total_chars},
+        )
 
-        # Step 3: Synthesis via Root LLM
-        answer_text, citations = self.llm_client.generate_answer(
-            query=request.query,
-            context_chunks=unique_selected,
-            system_instruction=(
-                "You are an RLM-style Large Context Exploration Assistant.\n"
-                "You have actively inspected and sliced the document context using interactive sandbox tools.\n"
-                "Provide a precise response based strictly on the inspected context snippets."
+        # Tool: search_context ------------------------------------------------
+        lowered = [(c, c.text.lower()) for c in all_doc_chunks]
+
+        def tool_search_context(term: str) -> List[DocumentChunk]:
+            return [c for c, low in lowered if term in low]
+
+        # Tool: slice_pages (within one document) --------------------------
+        def tool_slice_pages(document_id: str, start_p: int, end_p: int) -> List[DocumentChunk]:
+            return [
+                c for c in all_doc_chunks
+                if c.document_id == document_id and start_p <= c.page_number <= end_p
+            ]
+
+        # Controller: search each distinct content term (rarest-looking first:
+        # longer terms tend to be more specific), up to the tool budget.
+        terms = sorted({t for t in tokenize(request.query) if len(t) > 2}, key=len, reverse=True)
+        hit_counts: Dict[str, int] = defaultdict(int)
+        by_id: Dict[str, DocumentChunk] = {}
+        calls = 0
+        for term in terms:
+            if calls >= self.max_tool_calls - 1:  # keep one call for slice_pages
+                break
+            hits = tool_search_context(term)
+            calls += 1
+            for c in hits:
+                hit_counts[c.chunk_id] += 1
+                by_id[c.chunk_id] = c
+            step(
+                f"RLM Tool: search_context('{term}')",
+                f"Exact-term scan returned {len(hits)} chunks.",
+                {"action": "search_context", "term": term, "matched_count": len(hits)},
             )
+
+        if not by_id:
+            step("RLM Controller", "No query term occurs in the documents; nothing to explore.", {"terms": terms})
+            return answer_from_candidates(
+                request, [], self.llm_client, RetrievalMode.RLM_MODE, trace_steps, start_time
+            )
+
+        # Rank explored chunks by how many distinct query terms they contain
+        ranked: List[Tuple[int, DocumentChunk]] = sorted(
+            ((hit_counts[cid], c) for cid, c in by_id.items()),
+            key=lambda x: x[0],
+            reverse=True,
+        )
+        selected = [c for _, c in ranked[:4]]
+
+        best = selected[0]
+        sliced = tool_slice_pages(best.document_id, best.page_number, best.page_number + 1)
+        step(
+            f"RLM Tool: slice_pages('{best.document_name}', {best.page_number}, {best.page_number + 1})",
+            f"Pulled {len(sliced)} neighbouring chunks around the strongest hit.",
+            {"action": "slice_pages", "sliced_count": len(sliced)},
         )
 
-        trace_steps.append(RetrievalTraceStep(
-            step_number=4,
-            title="RLM Synthesis: Sub-LLM / Root Controller Response",
-            description=f"Synthesized final answer from inspected context slice ({len(unique_selected)} chunks).",
-            detail={"selected_chunks": len(unique_selected), "citations": len(citations)}
-        ))
+        seen = set()
+        explored: List[DocumentChunk] = []
+        for c in selected + sliced:
+            if c.chunk_id not in seen:
+                seen.add(c.chunk_id)
+                explored.append(c)
 
-        elapsed_ms = round((time.time() - start_time) * 1000, 2)
-
-        tech_details = TechnicalDetails(
-            user_query=request.query,
-            llm_model=self.llm_client.model,
-            verification_status="RLM Tool Inspected",
+        return answer_from_candidates(
+            request=request,
+            candidates=explored,
+            llm_client=self.llm_client,
+            mode=RetrievalMode.RLM_MODE,
             trace_steps=trace_steps,
-            execution_time_ms=elapsed_ms
-        )
-
-        return ChatResponse(
-            query=request.query,
-            answer=answer_text,
-            retrieval_mode=RetrievalMode.RLM_MODE,
-            citations=citations,
-            retrieved_chunks=unique_selected,
-            technical_details=tech_details,
-            grounding_status="RLM Sandboxed Context Exploration"
+            start_time=start_time,
+            system_instruction=(
+                "You are IntelliDoc in context-exploration mode. The context below was gathered by "
+                "searching the documents for the question's key terms.\n"
+                "Answer using only that context. If it does not contain the answer, say: "
+                '"I could not find this information in the provided dataset." Do not invent facts.\n'
+                "Cite sources inline with bracketed numbers such as [1]."
+            ),
         )

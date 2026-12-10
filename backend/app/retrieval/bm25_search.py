@@ -1,96 +1,99 @@
 import re
-from typing import List, Optional
+import threading
+from typing import List, Optional, Tuple, Any
 from app.models.schemas import DocumentChunk
 
+STOPWORDS = {
+    "what", "is", "the", "a", "an", "of", "in", "on", "at", "to", "for",
+    "with", "by", "from", "was", "were", "are", "be", "been", "who", "how",
+    "why", "when", "where", "which", "that", "this", "it", "do", "did", "does",
+    "has", "had", "have", "tell", "explain", "about", "mentioned", "describe",
+    "give", "show", "find", "pdf", "can", "could", "would", "should"
+}
+
+
+def tokenize(text: str) -> List[str]:
+    """Lowercase word tokens, keeping technical identifiers (e.g. ERR-404) and dropping stop words."""
+    tokens = re.findall(r'[a-zA-Z0-9\-]+', (text or "").lower())
+    return [t for t in tokens if len(t) > 1 and t not in STOPWORDS]
+
+
 class BM25SearchEngine:
+    """
+    In-memory BM25 index.
+
+    The index is held as one immutable snapshot tuple (chunks, tokenized_corpus, bm25)
+    that is replaced in a single assignment, so a search running while another
+    thread re-indexes always sees a consistent corpus/score pairing.
+    """
+
     def __init__(self):
-        self.chunks: List[DocumentChunk] = []
-        self.tokenized_corpus: List[List[str]] = []
-        self._bm25_instance = None
+        self._snapshot: Tuple[List[DocumentChunk], List[List[str]], Any] = ([], [], None)
+        self._write_lock = threading.Lock()
+
+    # Read-only views kept for backwards compatibility
+    @property
+    def chunks(self) -> List[DocumentChunk]:
+        return self._snapshot[0]
+
+    @property
+    def tokenized_corpus(self) -> List[List[str]]:
+        return self._snapshot[1]
+
+    @property
+    def _bm25_instance(self):
+        return self._snapshot[2]
 
     def tokenize(self, text: str) -> List[str]:
-        # Preserve technical identifiers, acronyms, and words, while filtering common stop words
-        stopwords = {
-            "what", "is", "the", "a", "an", "of", "in", "on", "at", "to", "for",
-            "with", "by", "from", "was", "were", "are", "be", "been", "who", "how",
-            "why", "when", "where", "which", "that", "this", "it", "do", "did", "does",
-            "has", "had", "have", "tell", "explain", "about", "mentioned", "describe",
-            "give", "show", "find", "pdf", "can", "could", "would", "should"
-        }
-        tokens = re.findall(r'[a-zA-Z0-9\-]+', text.lower())
-        return [t for t in tokens if len(t) > 1 and t not in stopwords]
+        return tokenize(text)
 
     def index_chunks(self, chunks: List[DocumentChunk]):
-        self.chunks = chunks
-        self.tokenized_corpus = [self.tokenize(c.text) for c in chunks]
-        
+        chunks = list(chunks)
+        tokenized = [tokenize(c.text) for c in chunks]
+        bm25 = None
         try:
             from rank_bm25 import BM25Okapi
-            if self.tokenized_corpus:
-                self._bm25_instance = BM25Okapi(self.tokenized_corpus)
-            else:
-                self._bm25_instance = None
+            if tokenized:
+                bm25 = BM25Okapi(tokenized)
         except Exception as e:
             print(f"[BM25Engine] rank_bm25 import error: {e}. Fallback term overlap active.")
-            self._bm25_instance = None
+        with self._write_lock:
+            self._snapshot = (chunks, tokenized, bm25)
 
     def search(self, query: str, top_k: int = 20, document_ids: Optional[List[str]] = None) -> List[DocumentChunk]:
-        if not self.chunks:
+        chunks, tokenized_corpus, bm25 = self._snapshot  # consistent local view
+        if not chunks:
             return []
 
-        query_tokens = self.tokenize(query)
+        query_tokens = tokenize(query)
         if not query_tokens:
             return []
 
-        # Filter indices by document_ids if provided
+        allowed = set(document_ids) if document_ids is not None else None
         filtered_indices = [
-            i for i, c in enumerate(self.chunks)
-            if document_ids is None or c.document_id in document_ids
+            i for i, c in enumerate(chunks)
+            if allowed is None or c.document_id in allowed
         ]
-
         if not filtered_indices:
             return []
 
-        scores: List[float] = []
-        if self._bm25_instance:
-            all_scores = self._bm25_instance.get_scores(query_tokens)
+        if bm25 is not None:
+            all_scores = bm25.get_scores(query_tokens)
             scores = [float(all_scores[i]) for i in filtered_indices]
         else:
-            # Fallback simple term frequency overlap scoring
+            scores = []
             for i in filtered_indices:
-                doc_tokens = self.tokenized_corpus[i]
-                score = sum(doc_tokens.count(qt) for qt in query_tokens)
-                scores.append(float(score))
+                doc_tokens = tokenized_corpus[i]
+                scores.append(float(sum(doc_tokens.count(qt) for qt in query_tokens)))
 
-        # Rank indices based on scores descending
-        paired = sorted(
-            zip(filtered_indices, scores),
-            key=lambda x: x[1],
-            reverse=True
-        )
+        paired = sorted(zip(filtered_indices, scores), key=lambda x: x[1], reverse=True)
 
         matched_chunks: List[DocumentChunk] = []
-        rank = 1
-        for idx, score in paired:
-            if score <= 0.0 and len(matched_chunks) >= top_k:
-                break
-            original_chunk = self.chunks[idx]
-            # Copy chunk and attach BM25 metadata
-            chunk_copy = DocumentChunk(
-                chunk_id=original_chunk.chunk_id,
-                document_id=original_chunk.document_id,
-                document_name=original_chunk.document_name,
-                page_number=original_chunk.page_number,
-                text=original_chunk.text,
-                section_heading=original_chunk.section_heading,
-                char_count=original_chunk.char_count,
-                bm25_rank=rank,
-                bm25_score=round(score, 4),
-                row_data=original_chunk.row_data
-            )
+        for rank, (idx, score) in enumerate(paired[:top_k], start=1):
+            chunk_copy = chunks[idx].model_copy(update={
+                "bm25_rank": rank,
+                "bm25_score": round(score, 4),
+            })
             matched_chunks.append(chunk_copy)
-            rank += 1
-            if len(matched_chunks) >= top_k:
-                break
 
         return matched_chunks

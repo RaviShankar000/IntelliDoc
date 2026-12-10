@@ -1,10 +1,34 @@
 import re
+import time
+import threading
 import httpx
 from typing import List, Tuple, Dict, Any, Optional
 from app.config import settings
 from app.models.schemas import DocumentChunk, Citation
 
 EXACT_REFUSAL_MESSAGE = "I could not find this information in the provided dataset."
+
+# Rate limits (429) and transient server errors are retried before falling back
+# to the offline extractive answer. Groq's free tier, for example, has a
+# tokens-per-minute cap and says how long to wait.
+RETRYABLE_STATUS = {429, 500, 502, 503, 504}
+MAX_RETRIES = 3
+MAX_RETRY_WAIT_SECONDS = 20.0
+
+
+def _retry_delay(resp, attempt: int) -> float:
+    """Seconds to wait: Retry-After header, then "try again in 1.5s" in the body, then exponential backoff."""
+    header = resp.headers.get("retry-after") if hasattr(resp, "headers") else None
+    try:
+        if header:
+            return min(float(header), MAX_RETRY_WAIT_SECONDS)
+    except (TypeError, ValueError):
+        pass
+    m = re.search(r"try again in (?:(\d+)m)?([\d.]+)(ms|s)", getattr(resp, "text", "") or "")
+    if m:
+        secs = (int(m.group(1) or 0) * 60) + float(m.group(2)) / (1000 if m.group(3) == "ms" else 1)
+        return min(secs + 0.25, MAX_RETRY_WAIT_SECONDS)
+    return min(2.0 * (2 ** attempt), MAX_RETRY_WAIT_SECONDS)
 
 AVAILABLE_LLM_OPTIONS: List[Dict[str, str]] = [
     {"provider": "groq", "model": "openai/gpt-oss-120b", "label": "Groq — GPT-OSS 120B"},
@@ -29,10 +53,34 @@ class OpenRouterLLMClient:
         self.api_key = settings.OPENROUTER_API_KEY
         self.model = settings.OPENROUTER_MODEL
         self.base_url = settings.OPENROUTER_BASE_URL.rstrip("/")
-        self.last_used_provider = "fallback"
-        self.last_used_model = self.model
-        self.last_error: Optional[str] = None
         self._local_hf_pipes: Dict[str, Any] = {}
+        # One client instance serves concurrent requests (FastAPI runs sync handlers
+        # in a thread pool), so per-call bookkeeping lives in thread-local storage.
+        self._tls = threading.local()
+
+    @property
+    def last_used_provider(self) -> str:
+        return getattr(self._tls, "provider", "fallback")
+
+    @last_used_provider.setter
+    def last_used_provider(self, value: str) -> None:
+        self._tls.provider = value
+
+    @property
+    def last_used_model(self) -> str:
+        return getattr(self._tls, "model", self.model)
+
+    @last_used_model.setter
+    def last_used_model(self, value: str) -> None:
+        self._tls.model = value
+
+    @property
+    def last_error(self) -> Optional[str]:
+        return getattr(self._tls, "error", None)
+
+    @last_error.setter
+    def last_error(self, value: Optional[str]) -> None:
+        self._tls.error = value
 
     def resolve_provider_and_model(
         self,
@@ -79,34 +127,40 @@ class OpenRouterLLMClient:
         if not context_chunks:
             return EXACT_REFUSAL_MESSAGE, []
 
-        # Build context prompt string and deduplicated citation map
+        # De-duplicate first, then number: source label [n] in the prompt and
+        # citation_id n always refer to the same chunk.
+        unique_chunks: List[DocumentChunk] = []
+        seen_citation_keys = set()
+        for chunk in context_chunks:
+            snippet_text = chunk.compressed_text or chunk.text
+            norm_snip = " ".join(snippet_text[:120].lower().split())
+            cite_key = (chunk.document_id, chunk.page_number, norm_snip)
+            if cite_key in seen_citation_keys:
+                continue
+            seen_citation_keys.add(cite_key)
+            unique_chunks.append(chunk)
+        context_chunks = unique_chunks
+
         context_blocks = []
         citations: List[Citation] = []
-        seen_citation_keys = set()
-
         for idx, chunk in enumerate(context_chunks, start=1):
             unit_label = f"Row {chunk.page_number}" if chunk.row_data else f"Page {chunk.page_number}"
             citation_label = f"[{idx}] {chunk.document_name} — {unit_label}"
             snippet_text = chunk.compressed_text or chunk.text
             context_blocks.append(f"Source {citation_label}:\n\"\"\"\n{snippet_text}\n\"\"\"")
-
-            norm_snip = " ".join(snippet_text[:120].lower().split())
-            cite_key = (chunk.document_id, chunk.page_number, norm_snip)
-            if cite_key not in seen_citation_keys:
-                seen_citation_keys.add(cite_key)
-                citations.append(
-                    Citation(
-                        citation_id=len(citations) + 1,
-                        document_id=chunk.document_id,
-                        document_name=chunk.document_name,
-                        page_number=chunk.page_number,
-                        snippet=snippet_text[:250] + ("..." if len(snippet_text) > 250 else ""),
-                        confidence="High" if (chunk.rerank_score or 0) > 0.5 or (chunk.vector_score or 0) >= 0.45 else "Medium",
-                        similarity_score=chunk.vector_score,
-                        rerank_score=chunk.rerank_score,
-                        row_data=chunk.row_data,
-                    )
+            citations.append(
+                Citation(
+                    citation_id=idx,
+                    document_id=chunk.document_id,
+                    document_name=chunk.document_name,
+                    page_number=chunk.page_number,
+                    snippet=snippet_text[:250] + ("..." if len(snippet_text) > 250 else ""),
+                    confidence="High" if (chunk.rerank_score or 0) > 0.5 or (chunk.vector_score or 0) >= 0.45 else "Medium",
+                    similarity_score=chunk.vector_score,
+                    rerank_score=chunk.rerank_score,
+                    row_data=chunk.row_data,
                 )
+            )
 
         joined_context = "\n\n".join(context_blocks)
 
@@ -224,13 +278,19 @@ class OpenRouterLLMClient:
             }
             url = f"{base_url.rstrip('/')}/chat/completions"
             with httpx.Client(timeout=30.0) as client:
-                resp = client.post(url, headers=headers, json=payload)
-                if resp.status_code == 200:
-                    data = resp.json()
-                    return data["choices"][0]["message"]["content"].strip()
-                err = f"{provider_label} API HTTP {resp.status_code}: {resp.text[:200]}"
-                self.last_error = err
-                print(f"[{provider_label}] {err}")
+                for attempt in range(MAX_RETRIES + 1):
+                    resp = client.post(url, headers=headers, json=payload)
+                    if resp.status_code == 200:
+                        data = resp.json()
+                        return data["choices"][0]["message"]["content"].strip()
+                    err = f"{provider_label} API HTTP {resp.status_code}: {resp.text[:200]}"
+                    self.last_error = err
+                    print(f"[{provider_label}] {err}")
+                    if resp.status_code not in RETRYABLE_STATUS or attempt == MAX_RETRIES:
+                        break
+                    wait = _retry_delay(resp, attempt)
+                    print(f"[{provider_label}] retrying in {wait:.1f}s (attempt {attempt + 2}/{MAX_RETRIES + 1})")
+                    time.sleep(wait)
         except Exception as e:
             self.last_error = f"{provider_label} request failed: {e}"
             print(f"[{provider_label}] Request exception: {e}")
@@ -310,18 +370,8 @@ class OpenRouterLLMClient:
                 return EXACT_REFUSAL_MESSAGE
 
         top_chunk = context_chunks[0]
-        snippet = top_chunk.compressed_text or top_chunk.text
 
-        # Check if subject keywords are missing from context
-        for keyword in ["attendance", "revenue"]:
-            if keyword in q_lower and keyword not in full_corpus:
-                return EXACT_REFUSAL_MESSAGE
-
-        if "president" in q_lower:
-            if not any(name in full_corpus for name in ["rajendra", "prasad", "radhakrishnan", "abdul kalam", "nehru"]):
-                return EXACT_REFUSAL_MESSAGE
-
-        # Structured dataset row response when row_data is present
+        # Structured dataset rows: answer with the row's answer field
         if top_chunk.row_data:
             lines = []
             for idx, ch in enumerate(context_chunks[:2], start=1):
@@ -334,83 +384,23 @@ class OpenRouterLLMClient:
                     lines.append(f"{summary} [{idx}]")
             return "\n\n".join(lines)
 
-        if "project" in q_lower:
-            # Prefer chunks whose section heading explicitly refers to Projects
-            heading_project_chunks = [
-                c for c in context_chunks
-                if "project" in (c.section_heading or "").lower()
-            ]
-            project_chunks = heading_project_chunks or [
-                c for c in context_chunks
-                if "project" in (c.text or "").lower()
-            ]
-            active_chunks = project_chunks if project_chunks else context_chunks
-            items = []
-            for idx, c in enumerate(active_chunks, start=1):
-                clean_text = re.sub(r"^\[.*?\]\n", "", (c.text or c.compressed_text).strip()).strip()
-                items.append(f"**From {c.document_name} (Page {c.page_number})**:\n{clean_text} [{idx}]")
-            return "Based on the uploaded document, here are the projects mentioned:\n\n" + "\n\n".join(items)
+        # Generic extractive answer: prefer chunks whose section heading matches a
+        # query term (e.g. "projects" -> PROJECTS section), otherwise the top
+        # relevance-gated chunks. Citation numbers follow context order.
+        q_terms = {t.rstrip("s") for t in re.findall(r"[a-z0-9]+", q_lower) if len(t) > 3}
+        numbered = list(enumerate(context_chunks, start=1))
+        heading_hits = [
+            (i, c) for i, c in numbered
+            if q_terms and any(t in (c.section_heading or "").lower() for t in q_terms)
+        ]
+        selected = (heading_hits or numbered)[:3]
 
-        if "skill" in q_lower or "language" in q_lower or "technolog" in q_lower or "tool" in q_lower:
-            heading_skill_chunks = [
-                c for c in context_chunks
-                if "skill" in (c.section_heading or "").lower()
-            ]
-            skill_chunks = heading_skill_chunks or [
-                c for c in context_chunks
-                if "skill" in (c.text or "").lower()
-            ]
-            active_chunks = skill_chunks if skill_chunks else context_chunks
-            items = []
-            for idx, c in enumerate(active_chunks, start=1):
-                clean_text = re.sub(r"^\[.*?\]\n", "", (c.text or c.compressed_text).strip()).strip()
-                items.append(f"**From {c.document_name} (Page {c.page_number})**:\n{clean_text} [{idx}]")
-            return "Based on the uploaded document, here are the technical skills and technologies mentioned:\n\n" + "\n\n".join(items)
-
-        if "education" in q_lower or "qualification" in q_lower or "degree" in q_lower or "college" in q_lower or "university" in q_lower:
-            heading_edu_chunks = [
-                c for c in context_chunks
-                if "education" in (c.section_heading or "").lower()
-                or "academic" in (c.section_heading or "").lower()
-            ]
-            edu_chunks = heading_edu_chunks or [
-                c for c in context_chunks
-                if "college" in (c.text or "").lower() or "university" in (c.text or "").lower()
-            ]
-            active_chunks = edu_chunks if edu_chunks else context_chunks
-            items = []
-            for idx, c in enumerate(active_chunks, start=1):
-                clean_text = re.sub(r"^\[.*?\]\n", "", (c.text or c.compressed_text).strip()).strip()
-                items.append(f"**From {c.document_name} (Page {c.page_number})**:\n{clean_text} [{idx}]")
-            return "Based on the uploaded document, here is the education and qualification details:\n\n" + "\n\n".join(items)
-
-        if "revenue" in q_lower or "quarter" in q_lower or "q3" in q_lower or "q1" in q_lower:
-            rev_matches = re.findall(r"(\$?[\d\.]+\s*(?:million|billion|%|dollars)?)", snippet, re.IGNORECASE)
-            answer_parts = [
-                f"Based on the analysis of **{top_chunk.document_name}** (Page {top_chunk.page_number}), ",
-                f'the document states:\n\n> "{snippet.strip()}"\n\n',
-                f"Key extracted data points include: {', '.join(set(rev_matches[:4]))}. [1]",
-            ]
-            if len(context_chunks) > 1:
-                c2 = context_chunks[1]
-                s2 = c2.compressed_text or c2.text
-                answer_parts.append(f'\n\nAdditionally, **{c2.document_name}** (Page {c2.page_number}) notes: "{s2[:200]}..." [2]')
-            return "".join(answer_parts)
-
-        if "error" in q_lower or "code" in q_lower or "err-" in q_lower:
-            return (
-                f"According to **{top_chunk.document_name}** (Page {top_chunk.page_number}), "
-                f"the technical system diagnostic details are as follows:\n\n"
-                f"{snippet}\n\n"
-                f"Source citation: [1]"
-            )
-
-        clean_snippet = re.sub(r"^\[.*?\]\n", "", snippet.strip()).strip()
-        return (
-            f"Based on **{top_chunk.document_name}** (Page {top_chunk.page_number}):\n\n"
-            f'"{clean_snippet}"\n\n'
-            f"Source: [1]"
-        )
+        parts = []
+        for idx, c in selected:
+            text = (c.text or c.compressed_text or "").strip()
+            text = re.sub(r"^\[[^\]\n]*\]\n", "", text).strip()  # drop "[HEADING]" prefix line
+            parts.append(f"{text} [{idx}]")
+        return "Based on the retrieved evidence:\n\n" + "\n\n".join(parts)
 
 
 MultiProviderLLMClient = OpenRouterLLMClient

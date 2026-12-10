@@ -63,14 +63,18 @@ class StructureAwareRetriever:
         doc_chunks: List[DocumentChunk]
     ) -> ChatResponse:
         """
-        Executes PageIndex-style structure-aware retrieval.
-        Navigates the document hierarchy to locate the matching section node,
-        filters chunks to that section, and generates a targeted response.
+        PageIndex-style structure-aware retrieval: navigate the heading hierarchy to
+        the section that best matches the question, take that section's chunks, then
+        apply the same relevance gate + grounded generation + verification as the
+        other modes. If no heading matches, every chunk of the document is ranked
+        instead (rather than guessing the first section).
         """
+        from app.rag.grounded_answer import answer_from_candidates
+        from app.retrieval.bm25_search import tokenize
+
         start_time = time.time()
         trace_steps: List[RetrievalTraceStep] = []
 
-        # Step 1: Document Tree Inspection
         trace_steps.append(RetrievalTraceStep(
             step_number=1,
             title="PageIndex: Document Hierarchy Inspection",
@@ -78,79 +82,55 @@ class StructureAwareRetriever:
             detail={"nodes_count": len(hierarchy.nodes)}
         ))
 
-        # Step 2: Target Node Matching
-        query_words = set(request.query.lower().split())
+        # Match on content words only ("what", "the", "in" must not pick a section)
+        query_terms = {t.rstrip("s") for t in tokenize(request.query) if len(t) > 2}
         matched_node: Optional[StructureNode] = None
         best_overlap = 0
-
         for node in hierarchy.nodes:
-            title_words = set(node.title.lower().split())
-            overlap = len(query_words.intersection(title_words))
+            title_terms = {t.rstrip("s") for t in tokenize(node.title) if len(t) > 2}
+            overlap = len(query_terms & title_terms)
             if overlap > best_overlap:
                 best_overlap = overlap
                 matched_node = node
 
-        if not matched_node and hierarchy.nodes:
-            matched_node = hierarchy.nodes[0]
-
-        matched_title = matched_node.title if matched_node else "General Document Body"
-        matched_page = matched_node.page_number if matched_node else 1
+        if matched_node:
+            title_lower = matched_node.title.lower()
+            target_chunks = [
+                c for c in doc_chunks
+                if (c.section_heading and c.section_heading.lower() == title_lower)
+                or (c.page_number == matched_node.page_number and c.section_heading
+                    and title_lower in c.section_heading.lower())
+            ] or [c for c in doc_chunks if c.page_number == matched_node.page_number]
+            description = (
+                f"Navigated to section '{matched_node.title}' (Page {matched_node.page_number}); "
+                f"{len(target_chunks)} chunks in scope."
+            )
+            detail = {"target_section": matched_node.title, "target_page": matched_node.page_number,
+                      "scoped_chunks": len(target_chunks)}
+        else:
+            target_chunks = list(doc_chunks)
+            description = "No section heading matched the question; ranking all chunks of the document."
+            detail = {"target_section": None, "scoped_chunks": len(target_chunks)}
 
         trace_steps.append(RetrievalTraceStep(
             step_number=2,
             title="PageIndex: Tree Navigation & Node Selection",
-            description=f"Navigated document hierarchy to target section: '{matched_title}' (Page {matched_page}).",
-            detail={"target_section": matched_title, "target_page": matched_page}
+            description=description,
+            detail=detail
         ))
 
-        # Step 3: Targeted Section Retrieval
-        target_chunks = [
-            c for c in doc_chunks 
-            if c.page_number == matched_page or (c.section_heading and matched_title.lower() in c.section_heading.lower())
-        ]
-        if not target_chunks:
-            target_chunks = doc_chunks[:3]
-
-        trace_steps.append(RetrievalTraceStep(
-            step_number=3,
-            title="PageIndex: Section-Scoped Chunk Extraction",
-            description=f"Extracted {len(target_chunks)} chunks scoped directly to targeted section.",
-            detail={"scoped_chunks": len(target_chunks)}
-        ))
-
-        # Step 4: Answer Generation
-        answer_text, citations = self.llm_client.generate_answer(
-            query=request.query,
-            context_chunks=target_chunks,
-            system_instruction=(
-                "You are an Assistant using PageIndex Structure-Aware Document Navigation.\n"
-                f"You have navigated directly to section '{matched_title}'. Answer the question using this targeted section."
-            )
-        )
-
-        trace_steps.append(RetrievalTraceStep(
-            step_number=4,
-            title="PageIndex: Answer Generation",
-            description=f"Generated answer scoped to section '{matched_title}'.",
-            detail={"citations": len(citations)}
-        ))
-
-        elapsed_ms = round((time.time() - start_time) * 1000, 2)
-
-        tech_details = TechnicalDetails(
-            user_query=request.query,
-            llm_model=self.llm_client.model,
-            verification_status="Structure-Aware Grounded",
+        section_note = f" You navigated to section '{matched_node.title}'." if matched_node else ""
+        return answer_from_candidates(
+            request=request,
+            candidates=target_chunks,
+            llm_client=self.llm_client,
+            mode=RetrievalMode.STRUCTURE_AWARE,
             trace_steps=trace_steps,
-            execution_time_ms=elapsed_ms
-        )
-
-        return ChatResponse(
-            query=request.query,
-            answer=answer_text,
-            retrieval_mode=RetrievalMode.STRUCTURE_AWARE,
-            citations=citations,
-            retrieved_chunks=target_chunks,
-            technical_details=tech_details,
-            grounding_status=f"PageIndex Structure Scoped (Section: {matched_title})"
+            start_time=start_time,
+            system_instruction=(
+                "You are IntelliDoc using structure-aware document navigation." + section_note + "\n"
+                "Answer using only the retrieved context. If it does not contain the answer, say: "
+                '"I could not find this information in the provided dataset." Do not invent facts.\n'
+                "Cite sources inline with bracketed numbers such as [1]."
+            ),
         )
