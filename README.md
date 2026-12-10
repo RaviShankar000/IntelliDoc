@@ -167,7 +167,7 @@ IntelliDoc addresses this with:
 │      Sentence-level keyword filtering                              │
 │                                                                    │
 │    ▼ OpenRouterLLMClient.generate_answer()                         │
-│      Claude 3.5 Sonnet | temp=0.1 | max_tokens=1000               │
+│      Groq gpt-oss-120b (open-weight) | temp=0.1 | max_tokens=1000 │
 │      System: 6-rule strict grounding, [N]-style citations         │
 │                                                                    │
 │    ▼ AnswerVerifier.verify_answer()                                │
