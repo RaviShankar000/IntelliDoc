@@ -1,0 +1,21 @@
+# One-click deploy: https://render.com/deploy?repo=https://github.com/RaviShankar000/IntelliDoc
+# Render asks for GROQ_API_KEY during setup (sync: false keeps it out of git).
+services:
+  - type: web
+    name: intellidoc-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: GROQ_API_KEY
+        sync: false
+      - key: LLM_PROVIDER
+        value: auto
+      - key: GROQ_MODEL
+        value: openai/gpt-oss-120b
+      - key: DEBUG_MODE
+        value: "false"
+      - key: DOCUMENT_TTL_SECONDS
+        value: "3600"
