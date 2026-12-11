@@ -138,7 +138,7 @@ Category: Tuition & Fees
 Question: What is the annual tuition fee for undergraduate engineering programs?
 Answer: Annual tuition for B.Tech programs is $6,200 per academic year for domestic students ...
 Department: Finance Office
-Contact Email: finance@greenfield.edu
+Contact Email: billing@greenfield.edu
 ```
 
 Putting the column names in the text helps both the embedding model and keyword search. The original row is also stored as metadata so the UI can show it as a table/JSON.
