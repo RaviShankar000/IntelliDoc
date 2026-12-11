@@ -50,7 +50,9 @@ def _read_raw_dataframe(file_path: Path) -> pd.DataFrame:
 
     if suffix == ".json":
         try:
-            raw = json.loads(_read_text(file_path))
+            # Keep numbers as written in the file ("649", "24.99"), the same way CSV values
+            # are read as text, instead of turning 649 into the float 649.0.
+            raw = json.loads(_read_text(file_path), parse_float=str, parse_int=str)
         except json.JSONDecodeError as e:
             raise ValueError(f"Invalid JSON file: {e.msg} (line {e.lineno}, column {e.colno}).")
 
