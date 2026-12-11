@@ -1,0 +1,202 @@
+{
+  "records": [
+    {
+      "sku": "CS-101",
+      "item": "Greenfield 14-inch Student Laptop",
+      "category": "Electronics",
+      "price_usd": 649,
+      "stock_status": "In stock",
+      "warranty": "2 years",
+      "notes": "8 GB RAM, 512 GB SSD, 10-hour battery. Includes a free laptop sleeve until August 31."
+    },
+    {
+      "sku": "CS-102",
+      "item": "Scientific Calculator FX-300",
+      "category": "Electronics",
+      "price_usd": 24.99,
+      "stock_status": "In stock",
+      "warranty": "1 year",
+      "notes": "Approved for all end-semester engineering exams."
+    },
+    {
+      "sku": "CS-103",
+      "item": "Graphing Calculator GX-84",
+      "category": "Electronics",
+      "price_usd": 119,
+      "stock_status": "Low stock",
+      "warranty": "1 year",
+      "notes": "Required for the first-year Calculus II course; not allowed in exams."
+    },
+    {
+      "sku": "CS-104",
+      "item": "Noise-Cancelling Headphones",
+      "category": "Electronics",
+      "price_usd": 89.5,
+      "stock_status": "In stock",
+      "warranty": "1 year",
+      "notes": "30-hour battery life; 15% student discount with a valid ID card."
+    },
+    {
+      "sku": "CS-105",
+      "item": "USB-C Charger 65W",
+      "category": "Electronics",
+      "price_usd": 29,
+      "stock_status": "In stock",
+      "warranty": "6 months",
+      "notes": "Compatible with the Greenfield Student Laptop."
+    },
+    {
+      "sku": "CS-201",
+      "item": "Greenfield Hoodie",
+      "category": "Apparel",
+      "price_usd": 39,
+      "stock_status": "In stock",
+      "warranty": "None",
+      "notes": "Sizes S to XXL; free name embroidery during orientation week."
+    },
+    {
+      "sku": "CS-202",
+      "item": "Greenfield T-Shirt",
+      "category": "Apparel",
+      "price_usd": 15,
+      "stock_status": "In stock",
+      "warranty": "None",
+      "notes": "100% cotton; bulk orders of 20 or more get 10% off for student clubs."
+    },
+    {
+      "sku": "CS-203",
+      "item": "Lab Coat",
+      "category": "Apparel",
+      "price_usd": 22,
+      "stock_status": "In stock",
+      "warranty": "None",
+      "notes": "Mandatory for all chemistry and biotechnology lab sessions."
+    },
+    {
+      "sku": "CS-204",
+      "item": "Safety Goggles",
+      "category": "Lab Supplies",
+      "price_usd": 9.5,
+      "stock_status": "In stock",
+      "warranty": "None",
+      "notes": "Mandatory in chemistry labs; one free pair for first-year students."
+    },
+    {
+      "sku": "CS-301",
+      "item": "Engineering Drawing Kit",
+      "category": "Stationery",
+      "price_usd": 34,
+      "stock_status": "Out of stock",
+      "warranty": "None",
+      "notes": "Restock expected in the second week of the semester."
+    },
+    {
+      "sku": "CS-302",
+      "item": "A4 Spiral Notebook (Pack of 5)",
+      "category": "Stationery",
+      "price_usd": 12.5,
+      "stock_status": "In stock",
+      "warranty": "None",
+      "notes": "Made from recycled paper."
+    },
+    {
+      "sku": "CS-303",
+      "item": "Fountain Pen Set",
+      "category": "Stationery",
+      "price_usd": 18,
+      "stock_status": "In stock",
+      "warranty": "None",
+      "notes": "Engraving available for $5 extra."
+    },
+    {
+      "sku": "CS-401",
+      "item": "Introduction to Algorithms (Textbook)",
+      "category": "Books",
+      "price_usd": 95,
+      "stock_status": "In stock",
+      "warranty": "None",
+      "notes": "Used copies available for $45 at the buy-back counter."
+    },
+    {
+      "sku": "CS-402",
+      "item": "Engineering Mathematics Vol. 1",
+      "category": "Books",
+      "price_usd": 48,
+      "stock_status": "Low stock",
+      "warranty": "None",
+      "notes": "Prescribed for first-year B.Tech students."
+    },
+    {
+      "sku": "CS-501",
+      "item": "Campus Water Bottle (750 ml)",
+      "category": "Accessories",
+      "price_usd": 14,
+      "stock_status": "In stock",
+      "warranty": "Lifetime",
+      "notes": "Free refills at every hydration station on campus."
+    },
+    {
+      "sku": "CS-502",
+      "item": "Laptop Backpack",
+      "category": "Accessories",
+      "price_usd": 45,
+      "stock_status": "In stock",
+      "warranty": "1 year",
+      "notes": "Fits laptops up to 15.6 inches; water-resistant."
+    },
+    {
+      "sku": "CS-503",
+      "item": "Student ID Card Holder",
+      "category": "Accessories",
+      "price_usd": 4,
+      "stock_status": "In stock",
+      "warranty": "None",
+      "notes": "Replacement ID cards are issued by the Registrar, not the store."
+    },
+    {
+      "sku": "CS-601",
+      "item": "Store Opening Hours",
+      "category": "Store Info",
+      "price_usd": null,
+      "stock_status": null,
+      "warranty": null,
+      "notes": "Open Monday to Friday 9:00 AM to 7:00 PM and Saturday 10:00 AM to 4:00 PM; closed on Sundays."
+    },
+    {
+      "sku": "CS-602",
+      "item": "Return Policy",
+      "category": "Store Info",
+      "price_usd": null,
+      "stock_status": null,
+      "warranty": null,
+      "notes": "Unused items can be returned within 14 days with the receipt for a full refund; textbooks only within 7 days."
+    },
+    {
+      "sku": "CS-603",
+      "item": "Payment Methods",
+      "category": "Store Info",
+      "price_usd": null,
+      "stock_status": null,
+      "warranty": null,
+      "notes": "Cash, debit and credit cards, and the Greenfield campus wallet are accepted."
+    },
+    {
+      "sku": "CS-102",
+      "item": "Scientific Calculator FX-300",
+      "category": "Electronics",
+      "price_usd": 24.99,
+      "stock_status": "In stock",
+      "warranty": "1 year",
+      "notes": "Approved for all end-semester engineering exams."
+    },
+    {
+      "sku": "CS-999",
+      "item": "",
+      "category": "",
+      "price_usd": null,
+      "stock_status": "",
+      "warranty": "",
+      "notes": ""
+    }
+  ]
+}

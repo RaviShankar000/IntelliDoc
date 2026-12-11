@@ -32,7 +32,7 @@ A few questions to try with the built-in university FAQ:
 | What is the B.Tech tuition fee and how much is the parking fee? | The fee, plus a note that parking isn't in the data |
 | Who won the FIFA World Cup in 2022? | I could not find this information in the provided dataset. |
 
-You can also upload your own CSV, JSON or PDF with the `+` button. Full setup options are in [section 8](#8-setup-and-running).
+You can also upload your own CSV, JSON or PDF with the `+` button, for example `data/datasets/campus_store.json`, a product catalogue with completely different columns ("How long does the laptop battery last?", "Is the store open on Sundays?"). Full setup options are in [section 8](#8-setup-and-running).
 
 ---
 
@@ -76,7 +76,7 @@ Deliverables:
 
 | Deliverable | File |
 |---|---|
-| Source dataset | [`data/datasets/university_faq.csv`](data/datasets/university_faq.csv) (also [`.json`](data/datasets/university_faq.json)) |
+| Source dataset | [`data/datasets/university_faq.csv`](data/datasets/university_faq.csv) (also [`.json`](data/datasets/university_faq.json)), plus a second, differently shaped one: [`campus_store.json`](data/datasets/campus_store.json) |
 | Python source code | [`backend/`](backend/) |
 | requirements.txt | [`backend/requirements.txt`](backend/requirements.txt) (the root [`requirements.txt`](requirements.txt) points to it) |
 | README with setup/run instructions | this file, [section 8](#8-setup-and-running) |
@@ -150,6 +150,8 @@ On the sample file this gives:
 | 37 | 1 (`FAQ-036`, no question or answer) | 1 (`FAQ-035` appears twice) | 35 |
 
 I left those two bad rows in the CSV on purpose so the cleaning step has something to do. The app also shows these numbers on the Documents page.
+
+Nothing in the code depends on the FAQ's columns. To check that, I added a second dataset, `campus_store.json`: a product catalogue for the campus store (item, price, stock, warranty, notes), stored as JSON wrapped in `{"records": [...]}`, again with one empty row and one duplicate. It cleans from 22 to 20 rows with the same code.
 
 It also handles messier uploads: CSVs saved from Excel (Windows-1252 encoding), semicolon- or tab-separated files, and JSON shaped as a list of objects or wrapped like `{"records": [...]}`. Bad files get a readable error instead of a crash.
 
@@ -359,7 +361,7 @@ python run_retrieval_eval.py      # writes ../RETRIEVAL_REPORT.md
 
 ### Automated tests
 
-There are 95 pytest tests covering ingestion and cleaning (including near-duplicates and bad files), retrieval, spelling correction, citations, the refusal behaviour, partial answers, the answer check against fake citations and numbers, two Streamlit sessions not sharing data, the benchmark scoring and so on. They run offline (no API key needed) against a temporary database:
+There are 98 pytest tests covering ingestion and cleaning (including near-duplicates and bad files), retrieval, spelling correction, citations, the refusal behaviour, partial answers, the answer check against fake citations and numbers, two Streamlit sessions not sharing data, the benchmark scoring and so on. They run offline (no API key needed) against a temporary database:
 
 ```bash
 cd backend
@@ -435,7 +437,8 @@ Only the files relevant to the assignment:
 IntelliDoc/
 ├── data/datasets/
 │   ├── university_faq.csv          # the dataset (37 raw rows → 35 after cleaning)
-│   └── university_faq.json         # the 35 cleaned rows as JSON (tested to load the same)
+│   ├── university_faq.json         # the 35 cleaned rows as JSON (tested to load the same)
+│   └── campus_store.json           # second dataset: a product catalogue with different columns
 ├── backend/
 │   ├── streamlit_app.py            # the Streamlit chatbot (UI)
 │   ├── run_dataset_test_report.py  # generates TEST_REPORT.md (uses the LLM)
@@ -493,6 +496,7 @@ All the suggested bonus features are in the Streamlit app:
 - **An answer check that didn't check much.** The first version let through fake citations like `[7]`, answers with no citations, and wrong amounts like $2,200 (it compared "2" and "200" separately). I rewrote it to validate citation numbers and compare whole numbers, and added tests that feed it fake answers.
 - **The same answer logic in four places.** Each retrieval mode had grown its own copy of "call the LLM, check the answer, refuse if it fails", and they had drifted apart (Agentic mode once had a weaker prompt, and Basic mode didn't check answers at all). It's now one function, `generate_grounded_answer()` in `rag/grounded_answer.py`, that every mode calls.
 - **Groq rate limits.** The free tier allows a limited number of tokens per minute, so running the full test report sometimes hit HTTP 429. The client now waits and retries as long as Groq asks, and the report marks any answer that didn't come from the LLM.
+- **A second dataset exposed FAQ-specific tuning.** Testing the campus store catalogue gave two wrong answers out of ten: "how long does the laptop battery last on one charge?" was refused, and "which calculator can I use in exams?" missed the calculator that is allowed. Two causes. The typo fixer turned "charge" into "charger" (now it leaves word endings alone), and the relevance check needed a vector similarity of 0.38, which suits short FAQ answers but not long product rows that score around 0.25 to 0.32. I added a rule that accepts a row whose cross-encoder score beats the unrelated control sentence by a very wide margin (6.5 or more), as long as its similarity is above 0.20. After the change all ten store questions were right, the FAQ report stayed 21/21, and no out-of-dataset question got any row through in either dataset.
 - **Follow-up questions.** At first every short question was mixed with words from the previous one, so "When is the add/drop deadline?" after a library question also searched for "library". Now history is only used for real follow-ups ("what about Sunday?", "is it open on holidays?").
 - **Free hosting memory.** With PyTorch the retrieval stack peaks at about 480 MB, and the FastAPI server crashed on a 512 MB free instance. I switched the hosted API to run the same two models through ONNX Runtime with their 8-bit exports, which peaks at about 320 MB, and checked the scores still match (`tests/test_onnx_models.py`). `python measure_memory.py` in `backend/` reproduces both numbers (measured on my Mac; Linux will differ a little).
 
@@ -503,7 +507,7 @@ All the suggested bonus features are in the Streamlit app:
 - The dataset is small (35 rows), so the 100% scores mostly show the pipeline works end to end. A bigger, messier dataset would be a better test.
 - On my hard paraphrase set, plain vector search ranks the right row first more often (90%) than the full hybrid pipeline (83%), although the hybrid pipeline has every right row in its top 5. With a dataset this small, vector search plus the reranker would probably be enough; BM25 matters more for exact codes and names.
 - The answer check can't catch a made-up claim that has no numbers in it (see section 5).
-- The relevance thresholds were tuned on this dataset and a few test PDFs. Another domain might need them adjusted.
+- The relevance thresholds were tuned on the FAQ and then checked on one more dataset (the campus store). A very different domain could still need them adjusted; they're all settings (`GATE_*` in `backend/app/config/settings.py`).
 - The test report has 21 questions. That's enough to catch the failure types above, but I'd want 50+ before trusting the numbers, ideally written by someone other than me.
 - The false-premise question depends on the model: 120B corrects it, the smaller 20B still refuses it. A safe failure, but worth knowing.
 - Groq's free tier allows 200,000 tokens a day for the 120B model. When that runs out the app switches to the 20B model, which is a bit weaker on tricky questions (see the false-premise case). If both run out, answers are labelled "Unverified (LLM unavailable)".

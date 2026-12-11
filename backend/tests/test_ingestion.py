@@ -101,3 +101,16 @@ def test_json_dataset_loads_the_same_rows_as_the_cleaned_csv():
     assert csv_stats["clean_rows"] == json_stats["clean_rows"] == 35
     assert list(csv_df["id"]) == list(json_df["id"])
     assert list(csv_df["answer"]) == list(json_df["answer"])
+
+
+def test_second_dataset_with_a_different_shape_loads_and_cleans():
+    """campus_store.json: a JSON product catalogue (no question/answer columns),
+    wrapped as {"records": [...]}, with one empty row and one duplicate."""
+    from app.ingestion import parse_dataset
+
+    path = Path(__file__).resolve().parents[2] / "data" / "datasets" / "campus_store.json"
+    chunks, stats, _ = parse_dataset("store", path, display_name="campus_store.json")
+    assert (stats["raw_rows"], stats["dropped_missing"], stats["dropped_duplicates"], stats["clean_rows"]) == (22, 1, 1, 20)
+    laptop = next(c for c in chunks if c.row_data["sku"] == "CS-101")
+    assert "Price Usd: 649\n" in laptop.text  # JSON numbers keep their written form, not 649.0
+    assert "10-hour battery" in laptop.text
