@@ -48,9 +48,10 @@ You can also upload your own CSV, JSON or PDF with the `+` button, for example `
 8. [Setup and running](#8-setup-and-running)
 9. [Project structure](#9-project-structure)
 10. [Bonus features](#10-bonus-features)
-11. [Problems I ran into](#11-problems-i-ran-into)
-12. [Limitations and what I'd improve](#12-limitations-and-what-id-improve)
-13. [Beyond the assignment](#13-beyond-the-assignment-react--fastapi-version)
+11. [Design decisions and tradeoffs](#11-design-decisions-and-tradeoffs)
+12. [Problems I ran into](#12-problems-i-ran-into)
+13. [Limitations and what I'd improve](#13-limitations-and-what-id-improve)
+14. [Beyond the assignment](#14-beyond-the-assignment-react--fastapi-version)
 
 ---
 
@@ -339,6 +340,8 @@ A few examples:
 
 The first version of these edge cases did much worse (18/21). The partial and false-premise questions were refused because the prompt only said "refuse if the context doesn't answer the question", and the typo question missed because the misspellings dragged the reranker score down. That's what led to prompt rules 3 and 4 and the spelling correction in [section 5](#5-the-grounding-rule-no-answers-from-general-knowledge).
 
+The detailed table in the report also lists every source row that was sent to the LLM, the rank of the expected row, and the top source's similarity and rerank scores. Refused questions show which check refused them.
+
 How I decide "correct": each question is labelled with the FAQ row(s) that hold the answer and the facts the answer must contain (`backend/app/evaluation/benchmark.py`). An answer counts as correct only if it contains all of them and cites a row. A question that should be refused counts as correct only if it gets the exact refusal sentence with no citations. The partial question must also say which part is missing.
 
 To regenerate the report (uses the LLM from your `.env`; it pauses and retries if Groq rate-limits it):
@@ -495,7 +498,20 @@ All the suggested bonus features are in the Streamlit app:
 
 ---
 
-## 11. Problems I ran into
+## 11. Design decisions and tradeoffs
+
+| Decision | What I chose | Why, and what it costs |
+|---|---|---|
+| Embedding model | `all-MiniLM-L6-v2` (384 dimensions) | Small and fast on a CPU, good enough for short English text. It is English-only and weak at matching exact numbers, which BM25 and the reranker make up for. |
+| Chunking | One dataset row = one chunk, with column names in the text (`Question: ... Answer: ...`) and the original row kept as metadata | Every FAQ answer is short and complete on its own, so splitting rows would only separate a question from its answer. The metadata lets the UI show the exact source row. PDFs use 600-character chunks with 100 characters of overlap, split at section headings. |
+| Top-k | 5 rows sent to the LLM (adjustable 2 to 10) | On the hard retrieval set the full pipeline has the right row in the top 3 for every question, so 3 would be enough for single-row questions. 5 leaves room for questions that need two rows (tuition plus insurance). More rows only adds unrelated text, and the relevance gate drops weak ones anyway. |
+| Relevance threshold | A row reaches the LLM if its cross-encoder score is 0 or more, or it beats an unrelated control sentence by 4.7 with cosine similarity of at least 0.38, or by 6.5 with similarity of at least 0.20 (`GATE_*` settings) | Raw cross-encoder scores shift with how a question is worded, so a fixed cut-off either refuses paraphrases or lets noise in. Scoring a deliberately unrelated sentence for the same question gives a baseline: for 9 unrelated questions (FIFA, prompt injection, a poem request...) the best row beat it by at most 0.17 on either dataset, while real matches beat it by 4.7 or more. The 6.5 rule was added for long product rows, whose similarity sits around 0.25 to 0.32. Across 49 test questions on both datasets, no out-of-dataset question got a row through. The cost: a real answer worded very differently from the data can still be refused, which is the safer mistake. |
+| Prompt and temperature | The assignment's wording plus 6 numbered rules; temperature 0.1 | Low temperature keeps answers close to the context and similar between runs. Rules 3 and 4 (partial answers, wrong premises) came from failures in testing. |
+| Hybrid search | Vector + BM25, fused with RRF (k=60), then cross-encoder reranking | BM25 finds exact codes and IDs that the vector model misses (`CS-102`, `FAQ-013`). On paraphrased questions it adds noise, though: fused Recall@1 drops from 0.90 to 0.69, and the reranker brings it back to 0.83 with Recall@5 at 1.00. For this dataset size, vector search plus reranking alone would probably be enough. |
+| LLM | Groq `gpt-oss-120b`, with `gpt-oss-20b` as an automatic backup | Open-weight, fast and free at this volume. The backup keeps the app answering when the daily quota of the 120B model runs out; it's weaker on tricky questions. |
+| Dependency versions | Ranges with an upper bound (`pandas>=2.0,<3.0`), the tested version noted next to each | Exact pins would break the hosted app: Streamlit Cloud runs Python 3.14, and some of the exact versions I developed with (e.g. numpy 2.0.2) have no packages for it. The upper bounds stop a future major release from slipping in, and CI tests both ends (Python 3.9 and 3.11). |
+
+## 12. Problems I ran into
 
 - **The LLM answering out-of-dataset questions anyway.** Even with a strict prompt, it sometimes answered from the loosely related rows it was given. Fixed with the relevance check before the LLM and the answer check after it ([section 5](#5-the-grounding-rule-no-answers-from-general-knowledge)).
 - **Half-answerable questions.** "What is the B.Tech fee and the parking fee?" got a flat refusal, because the prompt said to refuse when the context doesn't answer the question. I added a rule to answer the part that is in the data and say what's missing, and fixed a check that treated any answer containing "not available in the provided dataset" as a refusal and threw away its sources.
@@ -510,7 +526,7 @@ All the suggested bonus features are in the Streamlit app:
 
 ---
 
-## 12. Limitations and what I'd improve
+## 13. Limitations and what I'd improve
 
 - The dataset is small (35 rows), so the 100% scores mostly show the pipeline works end to end. A bigger, messier dataset would be a better test.
 - On my hard paraphrase set, plain vector search ranks the right row first more often (90%) than the full hybrid pipeline (83%), although the hybrid pipeline has every right row in its top 5. With a dataset this small, vector search plus the reranker would probably be enough; BM25 matters more for exact codes and names.
@@ -526,7 +542,7 @@ All the suggested bonus features are in the Streamlit app:
 
 ---
 
-## 13. Beyond the assignment: React + FastAPI version
+## 14. Beyond the assignment: React + FastAPI version
 
 Alongside the Streamlit app I also built the same pipeline as a web app with a separate backend: a React front end in `frontend/` and a FastAPI backend in `backend/app/`. It isn't part of the assignment, so I run it locally rather than linking a live copy.
 
