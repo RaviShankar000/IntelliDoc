@@ -359,7 +359,7 @@ python run_dataset_test_report.py --all-modes  # also Basic and Agentic
 python run_dataset_test_report.py --compare-models  # also rerun on the backup model
 ```
 
-The benchmark questions are the ones I tuned the app against, so they can make it look better than it is. As a check, I wrote 24 new questions after the tuning was done (17 answerable, 7 not, in a more casual style), ran them once with `backend/run_cold_questions.py` and changed nothing afterwards. Result: 23/24, all 7 unanswerable ones refused. The miss is "what letter grade is 82 percent": the row only lists ranges (B+ is 80-84%) and the model refused instead of working it out. Details in [COLD_QUESTIONS_REPORT.md](COLD_QUESTIONS_REPORT.md). Anyone can add their own questions to `data/cold_questions.csv` and rerun it.
+The benchmark questions are the ones I tuned the app against, so they can make it look better than it is. As a check, I wrote 24 new questions after the tuning was done (17 answerable, 7 not, in a more casual style), ran them with `backend/run_cold_questions.py` and changed nothing in the app to make them pass. Result: 23/24. The first run missed "what letter grade is 82 percent"; after the Ph.D. fix in [section 12](#12-problems-i-ran-into) I reran it once and that question passed, but "How much is the hostel fee for a single room with AC?" got the twin-room fee plus "the single AC room isn't in the data" instead of a clean refusal. No invented price, but I count it as a miss. Details in [COLD_QUESTIONS_REPORT.md](COLD_QUESTIONS_REPORT.md). Anyone can add their own questions to `data/cold_questions.csv` and rerun it.
 
 ### Retrieval quality
 
