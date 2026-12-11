@@ -359,6 +359,8 @@ python run_dataset_test_report.py --all-modes  # also Basic and Agentic
 python run_dataset_test_report.py --compare-models  # also rerun on the backup model
 ```
 
+All of these questions were written by me, so they only show that the app handles the cases I thought of. For questions from someone who hasn't seen the benchmark, there's `backend/run_cold_questions.py`: a friend fills in `data/cold_questions.csv` (question, whether it's in the dataset, what they expect), and the script writes `COLD_QUESTIONS_REPORT.md` with the answers, sources and whether each one was answered or refused correctly. That file is empty for now; I haven't filled it in myself on purpose.
+
 ### Retrieval quality
 
 The 21-question report is too easy to compare search methods (every method finds the right row), so I wrote 29 harder questions that avoid the dataset's wording ("How expensive is a year of the engineering degree?", "I was in hospital during my final, what now?") and measured retrieval alone, no LLM ([RETRIEVAL_REPORT.md](RETRIEVAL_REPORT.md)):
@@ -460,6 +462,7 @@ IntelliDoc/
 ├── backend/
 │   ├── streamlit_app.py            # the Streamlit chatbot (UI)
 │   ├── run_dataset_test_report.py  # generates TEST_REPORT.md (uses the LLM)
+│   ├── run_cold_questions.py       # runs questions written by someone else
 │   ├── run_retrieval_eval.py       # generates RETRIEVAL_REPORT.md (no LLM)
 │   ├── measure_memory.py           # peak RAM with PyTorch vs ONNX Runtime
 │   ├── assets/streamlit_theme.css  # the UI styling
