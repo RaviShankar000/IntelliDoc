@@ -63,7 +63,12 @@ class BM25SearchEngine:
             low = word.lower()
             if len(low) < 4 or low in vocab or low in STOPWORDS:
                 return word
-            candidates = [v for v in vocab if v[0] == low[0] and abs(len(v) - len(low)) <= 2]
+            candidates = [
+                v for v in vocab
+                if v[0] == low[0] and abs(len(v) - len(low)) <= 2
+                # "charge" vs "charger", "book" vs "books": a different word form, not a typo
+                and not (v.startswith(low) or low.startswith(v))
+            ]
             best = difflib.get_close_matches(low, candidates, n=1, cutoff=0.88)
             return best[0] if best else word
 

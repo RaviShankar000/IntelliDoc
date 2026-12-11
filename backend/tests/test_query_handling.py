@@ -53,3 +53,16 @@ def test_spelling_correction_fixes_typos_but_not_out_of_dataset_words():
     assert bm.correct_spelling("wat is the attendnce requirment") == "wat is the attendance requirement"
     for q in ["how much is the parking fee", "Who won the FIFA World Cup?", "Who is the CEO of Google?"]:
         assert bm.correct_spelling(q) == q
+
+
+def test_spelling_correction_leaves_other_word_forms_alone():
+    from app.retrieval import BM25SearchEngine
+    from app.models.schemas import DocumentChunk
+
+    text = "USB-C charger for the laptop. Books and notebooks on sale."
+    bm = BM25SearchEngine()
+    bm.index_chunks([DocumentChunk(chunk_id="c", document_id="d", document_name="f", page_number=1, text=text, char_count=len(text))])
+    # "charge" and "book" are real words that differ from "charger"/"books" only by their ending.
+    assert bm.correct_spelling("battery life on one charge") == "battery life on one charge"
+    assert bm.correct_spelling("is this book on sale") == "is this book on sale"
+    assert bm.correct_spelling("chargr for the laptop") == "charger for the laptop"
