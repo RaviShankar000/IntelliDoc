@@ -60,7 +60,7 @@ def _ask(runner, case, mode):
 
 
 def _esc(text) -> str:
-    return " ".join(str(text if text is not None else "—").split()).replace("|", "\\|")
+    return " ".join(str(text if text is not None else "-").split()).replace("|", "\\|")
 
 
 def _yes(flag: bool) -> str:
@@ -160,9 +160,9 @@ def main():
     ]
     for i, r in enumerate(adv_rows, start=1):
         rank = f" (#{r['Expected Row Rank']})" if r["Expected Row Rank"] else ""
-        retrieved = (r["Retrieved Rows"].split(", ")[0] + rank) if r["Retrieved Rows"] != "—" else "none"
+        retrieved = (r["Retrieved Rows"].split(", ")[0] + rank) if r["Retrieved Rows"] != "-" else "none"
         lines.append(
-            f"| {i} | {r['Type']} | {_esc(r['Question'])} | {_esc(r['Tests'] or '—')} | {_esc(r['Expected'])} | "
+            f"| {i} | {r['Type']} | {_esc(r['Question'])} | {_esc(r['Tests'] or '-')} | {_esc(r['Expected'])} | "
             f"{_esc(r['Actual Answer'])} | {retrieved} | {_yes(r['Grounded Correctly'])} | {_esc(r['Note'])} |"
         )
 
@@ -194,7 +194,7 @@ def main():
         print(f"WARNING: {len(fallback_rows)} answers used the offline fallback: {fallback_rows}")
 
     REPORT_PATH.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print(f"Wrote {REPORT_PATH} — Advanced RAG grounded {adv['grounded_correctly']}/{adv['questions']}")
+    print(f"Wrote {REPORT_PATH} - Advanced RAG grounded {adv['grounded_correctly']}/{adv['questions']}")
 
 
 if __name__ == "__main__":

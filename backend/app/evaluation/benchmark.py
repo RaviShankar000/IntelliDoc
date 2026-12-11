@@ -179,8 +179,8 @@ def score_response(case: Dict, response) -> Dict:
         "Expect": expect,
         "Expected": case["expected"],
         "Actual Answer": answer,
-        "Expected Row": case["expected_row"] or "—",
-        "Retrieved Rows": ", ".join(r for r in retrieved_ids if r) or "—",
+        "Expected Row": case["expected_row"] or "-",
+        "Retrieved Rows": ", ".join(r for r in retrieved_ids if r) or "-",
         "Expected Row Rank": rank,
         "Retrieval Correct": retrieval_ok,
         "Answer Correct": answer_ok,
@@ -190,7 +190,7 @@ def score_response(case: Dict, response) -> Dict:
         "Grounding Status": response.grounding_status,
         "Top Cosine Sim": round(top_sim, 3) if top_sim is not None else None,
         "Latency (ms)": response.technical_details.execution_time_ms,
-        "LLM": getattr(response.technical_details, "llm_provider", None) or "—",
+        "LLM": getattr(response.technical_details, "llm_provider", None) or "-",
     }
 
 

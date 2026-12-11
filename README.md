@@ -1,6 +1,6 @@
 # IntelliDoc: RAG Chatbot for a University FAQ Dataset
 
-IntelliDoc is a chatbot that answers questions **only** from the dataset you give it. It finds the most relevant rows, sends just those rows to an open-weight LLM, and if the answer isn't in the data it says so instead of guessing:
+IntelliDoc is a chatbot that answers questions only from the dataset you give it. It finds the most relevant rows, sends just those rows to an open-weight LLM, and if the answer isn't in the data it says so instead of guessing:
 
 > I could not find this information in the provided dataset.
 
@@ -36,15 +36,15 @@ Checklist against the brief:
 
 | Requirement | Done | Where |
 |---|:---:|---|
-| Load CSV/JSON, clean missing and duplicate records | ✅ | `backend/app/ingestion/dataset_parser.py` |
-| Turn each row into a searchable text chunk | ✅ | same file, `_format_row_text()` |
-| Embeddings with Sentence Transformers | ✅ | `all-MiniLM-L6-v2`, `backend/app/retrieval/vector_store.py` |
-| Vector index in FAISS/ChromaDB | ✅ | ChromaDB (cosine similarity) |
-| Retrieve top-k records per question | ✅ | top-k is adjustable in the UI (default 5) |
-| Send only retrieved context + question to the LLM | ✅ | `backend/app/llm/llm_client.py` |
-| Prompt the LLM to use only the context and refuse otherwise | ✅ | [section 5](#5-the-grounding-rule-no-answers-from-general-knowledge) |
-| Streamlit chat UI with sources | ✅ | `backend/streamlit_app.py` |
-| Test factual, paraphrased and out-of-dataset questions | ✅ | [TEST_REPORT.md](TEST_REPORT.md) |
+| Load CSV/JSON, clean missing and duplicate records | Yes | `backend/app/ingestion/dataset_parser.py` |
+| Turn each row into a searchable text chunk | Yes | same file, `_format_row_text()` |
+| Embeddings with Sentence Transformers | Yes | `all-MiniLM-L6-v2`, `backend/app/retrieval/vector_store.py` |
+| Vector index in FAISS/ChromaDB | Yes | ChromaDB (cosine similarity) |
+| Retrieve top-k records per question | Yes | top-k is adjustable in the UI (default 5) |
+| Send only retrieved context + question to the LLM | Yes | `backend/app/llm/llm_client.py` |
+| Prompt the LLM to use only the context and refuse otherwise | Yes | [section 5](#5-the-grounding-rule-no-answers-from-general-knowledge) |
+| Streamlit chat UI with sources | Yes | `backend/streamlit_app.py` |
+| Test factual, paraphrased and out-of-dataset questions | Yes | [TEST_REPORT.md](TEST_REPORT.md) |
 
 Deliverables:
 
@@ -100,9 +100,9 @@ question ─┬─ vector search (ChromaDB, top 20) ─┐
 
 The UI has three modes, so the simple pipeline from the brief is still there:
 
-- **Basic RAG**: exactly the brief's architecture (vector search → top-k → LLM).
-- **Hybrid RAG** (default): the version above.
-- **Agentic RAG**: if the first search doesn't find enough, it rewrites the query and searches again (up to 3 rounds).
+- Basic RAG: exactly the brief's architecture (vector search → top-k → LLM).
+- Hybrid RAG (default): the version above.
+- Agentic RAG: if the first search doesn't find enough, it rewrites the query and searches again (up to 3 rounds).
 
 ---
 
@@ -114,14 +114,14 @@ The UI has three modes, so the simple pipeline from the brief is still there:
 
 - trims whitespace and turns empty strings / `"nan"` into real missing values,
 - drops fully empty rows,
-- drops rows where the **question or answer is missing** (a FAQ row without an answer is useless),
-- drops **duplicate rows**, compared on the content columns (ignoring the id) after lower-casing and stripping spacing/punctuation, so near-duplicates like "Is parking free?" and "is parking  free" also count as one.
+- drops rows where the question or answer is missing (a FAQ row without an answer is useless),
+- drops duplicate rows, compared on the content columns (ignoring the id) after lower-casing and stripping spacing/punctuation, so near-duplicates like "Is parking free?" and "is parking  free" also count as one.
 
 On the sample file this gives:
 
 | Raw rows | Missing removed | Duplicates removed | Clean rows indexed |
 |---:|---:|---:|---:|
-| 37 | 1 (`FAQ-036`, no question or answer) | 1 (`FAQ-035` appears twice) | **35** |
+| 37 | 1 (`FAQ-036`, no question or answer) | 1 (`FAQ-035` appears twice) | 35 |
 
 I left those two bad rows in the CSV on purpose so the cleaning step has something to do. The app also shows these numbers on the Documents page.
 
@@ -129,7 +129,7 @@ It also handles messier uploads: CSVs saved from Excel (Windows-1252 encoding), 
 
 ### Step 2: Prepare documents (row → text chunk)
 
-Each cleaned row becomes **one chunk**. I didn't split rows further because every FAQ answer is short and self-contained. A chunk looks like this:
+Each cleaned row becomes one chunk. I didn't split rows further because every FAQ answer is short and self-contained. A chunk looks like this:
 
 ```
 [TUITION & FEES]
@@ -206,32 +206,32 @@ RETRIEVED CONTEXT:
 YOUR ANSWER:
 ```
 
-Model settings: **temperature 0.1** (so answers stick closely to the context and don't vary much between runs), a 30-second request timeout, and up to 3 retries on rate limits or server errors. Rules 3 and 4 came from testing: with only rule 2, the model refused the whole question "What is the B.Tech fee and the parking fee?" instead of answering the half it could, and refused "Why does the library close at 6 PM?" instead of correcting the time.
+Model settings: temperature 0.1 (so answers stick closely to the context and don't vary much between runs), a 30-second request timeout, and up to 3 retries on rate limits or server errors. Rules 3 and 4 came from testing: with only rule 2, the model refused the whole question "What is the B.Tech fee and the parking fee?" instead of answering the half it could, and refused "Why does the library close at 6 PM?" instead of correcting the time.
 
 While testing I noticed the prompt alone isn't always enough. If you ask "Who won the 2022 World Cup?", vector search still returns the five "closest" FAQ rows (they're just not related), and a big LLM is sometimes tempted to answer anyway. So I added two checks around the LLM:
 
 1. **Before the LLM: a relevance check** (`backend/app/rag/relevance_gate.py`). The cross-encoder scores every retrieved row against the question. Rows that score too low are dropped. As a reference point I also score a deliberately unrelated "control" sentence (about baking bread and bicycle repair). A row has to beat it clearly to count as relevant. If **no** row passes, the app returns the refusal message straight away and **doesn't call the LLM at all**. That's why out-of-dataset questions are answered in ~200 ms.
 2. **After the LLM: an answer check** (`backend/app/rag/answer_verifier.py`):
-   - every citation like `[2]` must point at a row that was actually sent to the LLM, otherwise the answer is **rejected** and replaced with the refusal;
-   - a factual answer must cite at least one row, otherwise it's **rejected**;
-   - every number in the answer must appear in the retrieved rows (compared as whole numbers, so "$6,200" is 6200). If one doesn't, for example a total the model calculated, the answer is shown with an amber **Partially Supported (Numeric Discrepancy)** badge instead of a green one.
+   - every citation like `[2]` must point at a row that was actually sent to the LLM, otherwise the answer is rejected and replaced with the refusal;
+   - a factual answer must cite at least one row, otherwise it's rejected;
+   - every number in the answer must appear in the retrieved rows (compared as whole numbers, so "$6,200" is 6200). If one doesn't, for example a total the model calculated, the answer is shown with an amber Partially Supported (Numeric Discrepancy) badge instead of a green one.
 
    What it can't catch: a made-up claim with no numbers in it ("tuition includes a free laptop [1]") still passes, because checking that would need a second model to judge the sentence. The prompt and the relevance check are what prevent those.
 
-Every answer in the UI is labelled **Grounded Answer** (with citations) or **Insufficient Evidence**.
+Every answer in the UI is labelled Grounded Answer (with citations) or Insufficient Evidence.
 
 Two smaller things also help retrieval stay clean:
 
-- **Typos:** misspelled words are corrected against the dataset's own vocabulary before searching ("attendnce" → "attendance"). It only corrects a word that doesn't appear in the data and is very close to one that does (same first letter, similarity ≥ 0.88), so real out-of-dataset words like "parking" or "MBA" are left alone and still get refused.
-- **No empty rows:** rows with a missing question or answer are removed during cleaning, so they can never be retrieved.
+- Typos: misspelled words are corrected against the dataset's own vocabulary before searching ("attendnce" → "attendance"). It only corrects a word that doesn't appear in the data and is very close to one that does (same first letter, similarity ≥ 0.88), so real out-of-dataset words like "parking" or "MBA" are left alone and still get refused.
+- No empty rows: rows with a missing question or answer are removed during cleaning, so they can never be retrieved.
 
 ### Error handling
 
-- **Groq quota used up:** Groq limits each model separately (the free tier gives `gpt-oss-120b` 200,000 tokens a day). If the main model is rate-limited or out of daily quota, the app switches straight to a backup model (`gpt-oss-20b`, set with `GROQ_FALLBACK_MODEL`) instead of making the user wait; the answer's model badge shows which one replied. I added this after my own testing used up a day's 120B quota and the live app stopped answering.
-- **No API key / every model down:** the client retries short rate limits (waiting as long as the provider asks). If it still fails, the app doesn't crash and doesn't pretend to answer: it shows the closest rows with the message "The AI model is not available right now … these are the closest rows in the dataset; they may not answer your question", labelled **Unverified (LLM unavailable)**. Questions with no relevant rows are still refused as usual. I added the label after noticing that, without an LLM, "What is the MBA fee?" showed the B.Tech fee row marked as a grounded answer.
-- **Empty LLM response:** treated the same as a failed call.
-- **Bad uploads** (empty, corrupt, scanned PDF, wrong JSON shape, wrong encoding): a readable message such as "Uploaded dataset is empty." instead of a traceback.
-- **Unexpected errors while answering:** the UI shows "Something went wrong while answering that question. Please try again." and the error is logged.
+- Groq quota used up: Groq limits each model separately (the free tier gives `gpt-oss-120b` 200,000 tokens a day). If the main model is rate-limited or out of daily quota, the app switches straight to a backup model (`gpt-oss-20b`, set with `GROQ_FALLBACK_MODEL`) instead of making the user wait; the answer's model badge shows which one replied. I added this after my own testing used up a day's 120B quota and the live app stopped answering.
+- No API key / every model down: the client retries short rate limits (waiting as long as the provider asks). If it still fails, the app doesn't crash and doesn't pretend to answer: it shows the closest rows with the message "The AI model is not available right now … these are the closest rows in the dataset; they may not answer your question", labelled Unverified (LLM unavailable). Questions with no relevant rows are still refused as usual. I added the label after noticing that, without an LLM, "What is the MBA fee?" showed the B.Tech fee row marked as a grounded answer.
+- Empty LLM response: treated the same as a failed call.
+- Bad uploads (empty, corrupt, scanned PDF, wrong JSON shape, wrong encoding): a readable message such as "Uploaded dataset is empty." instead of a traceback.
+- Unexpected errors while answering: the UI shows "Something went wrong while answering that question. Please try again." and the error is logged.
 
 ---
 
@@ -239,22 +239,22 @@ Two smaller things also help retrieval stay clean:
 
 `backend/streamlit_app.py`. The dark, ChatGPT-style layout:
 
-- **Sidebar**: New chat, Documents, Evaluation, the loaded file, and recent chats.
-- **Chat**: your question on the right; the answer below with its status (Grounded / Insufficient Evidence), the model used, the response time, numbered source pills with similarity scores, and an expander that shows the retrieved rows with their cosine and rerank scores.
-- **Input bar**: `+` to upload your own CSV/JSON/PDF, the question box, and a menu to switch LLM, retrieval mode and top-k.
-- **Pipeline** button: shows the steps the last question went through.
-- **Documents** page: the cleaning numbers and a preview of the cleaned dataset.
-- **Evaluation** page: runs the 21-question benchmark and compares retrieval modes.
+- Sidebar: New chat, Documents, Evaluation, the loaded file, and recent chats.
+- Chat: your question on the right; the answer below with its status (Grounded / Insufficient Evidence), the model used, the response time, numbered source pills with similarity scores, and an expander that shows the retrieved rows with their cosine and rerank scores.
+- Input bar: `+` to upload your own CSV/JSON/PDF, the question box, and a menu to switch LLM, retrieval mode and top-k.
+- Pipeline button: shows the steps the last question went through.
+- Documents page: the cleaning numbers and a preview of the cleaned dataset.
+- Evaluation page: runs the 21-question benchmark and compares retrieval modes.
 
 ### Screenshots
 
 | | |
 |---|---|
-| **Home** ![Home](screenshots/01_home.png) | **Factual question with sources** ![Factual answer](screenshots/02_factual_answer_with_sources.png) |
-| **Retrieved source rows with scores** ![Source rows](screenshots/03_retrieved_source_rows.png) | **Paraphrased question** ![Paraphrased](screenshots/04_paraphrased_question.png) |
-| **Out-of-dataset question refused** ![Refusal](screenshots/05_out_of_dataset_refusal.png) | **Pipeline steps** ![Pipeline](screenshots/06_pipeline_trace.png) |
-| **Dataset cleaning + preview** ![Documents](screenshots/07_dataset_cleaning_preview.png) | **Evaluation page** ![Evaluation](screenshots/08_evaluation_benchmark.png) |
-| **Per-question benchmark results** ![Per question](screenshots/09_evaluation_per_question.png) | |
+| Home ![Home](screenshots/01_home.png) | Factual question with sources ![Factual answer](screenshots/02_factual_answer_with_sources.png) |
+| Retrieved source rows with scores ![Source rows](screenshots/03_retrieved_source_rows.png) | Paraphrased question ![Paraphrased](screenshots/04_paraphrased_question.png) |
+| Out-of-dataset question refused ![Refusal](screenshots/05_out_of_dataset_refusal.png) | Pipeline steps ![Pipeline](screenshots/06_pipeline_trace.png) |
+| Dataset cleaning + preview ![Documents](screenshots/07_dataset_cleaning_preview.png) | Evaluation page ![Evaluation](screenshots/08_evaluation_benchmark.png) |
+| Per-question benchmark results ![Per question](screenshots/09_evaluation_per_question.png) | |
 
 ---
 
@@ -262,7 +262,7 @@ Two smaller things also help retrieval stay clean:
 
 ### Test report
 
-[TEST_REPORT.md](TEST_REPORT.md) has **21 questions**, each with the expected answer, the actual answer from Groq, the row it came from, whether it was correctly grounded, and a short note.
+[TEST_REPORT.md](TEST_REPORT.md) has 21 questions, each with the expected answer, the actual answer from Groq, the row it came from, whether it was correctly grounded, and a short note.
 
 I didn't want only easy questions, so besides the 12 core ones (5 factual, 4 paraphrased, 3 out-of-dataset) there are 9 harder ones:
 
@@ -284,7 +284,7 @@ Results (Hybrid RAG, the default mode):
 |---|---:|
 | 12 core questions (factual, paraphrased, out-of-dataset) | 12/12 |
 | 9 edge cases | 9/9 |
-| **All 21** | **21/21** |
+| All 21 | 21/21 |
 
 Every question that should be refused (out-of-dataset, near-miss, prompt injection) was refused, and none of the answers contained a made-up fact.
 
@@ -322,7 +322,7 @@ The 21-question report is too easy to compare search methods (every method finds
 | Vector only | 0.90 | 1.00 | 0.931 |
 | BM25 only | 0.52 | 0.76 | 0.629 |
 | Vector + BM25 (RRF) | 0.69 | 0.83 | 0.764 |
-| Vector + BM25 + reranker (the app) | 0.83 | **1.00** | 0.908 |
+| Vector + BM25 + reranker (the app) | 0.83 | 1.00 | 0.908 |
 
 That surprised me: on paraphrased questions BM25 adds noise, and fusing it in pushes the right row out of the top 5 for some questions. The cross-encoder reranker is what pulls it back, so the full pipeline gets every right row into the top 5. Plain vector search is still slightly better at putting it first.
 
@@ -444,7 +444,7 @@ All the suggested bonus features are in the Streamlit app:
 |---|---|
 | Retrieved source rows | "Inspect N Retrieved Source Rows" under each answer shows the full original rows |
 | Similarity scores | "Sim 82%" on every source pill; cosine and rerank scores in the expander |
-| Conversation history | The last few messages are sent with each question (so follow-ups work), and past chats are listed under **Recents** |
+| Conversation history | The last few messages are sent with each question (so follow-ups work), and past chats are listed under Recents |
 | Source citations | Answers cite rows inline as [1], [2], matching the numbered source pills |
 | Upload your own dataset | `+` in the input bar accepts CSV, JSON or PDF; it is cleaned, indexed and used immediately |
 | Multiple LLM options | Groq (GPT-OSS 120B / 20B), Ollama (Llama 3.2, Mistral), Hugging Face (Llama 3.1 8B, or a small local Qwen model with no key), OpenRouter |
@@ -457,7 +457,7 @@ All the suggested bonus features are in the Streamlit app:
 - **The LLM answering out-of-dataset questions anyway.** Even with a strict prompt, it sometimes answered from the loosely related rows it was given. Fixed with the relevance check before the LLM and the answer check after it ([section 5](#5-the-grounding-rule-no-answers-from-general-knowledge)).
 - **Half-answerable questions.** "What is the B.Tech fee and the parking fee?" got a flat refusal, because the prompt said to refuse when the context doesn't answer the question. I added a rule to answer the part that is in the data and say what's missing, and fixed a check that treated any answer containing "not available in the provided dataset" as a refusal and threw away its sources.
 - **Paraphrased questions missing the right row.** Questions like "how much refund if I withdraw 20 days early" don't share many words with the FAQ text. Reranking fixed the cases I found. When I later measured it properly ([RETRIEVAL_REPORT.md](RETRIEVAL_REPORT.md)), adding BM25 actually *hurt* on paraphrased questions and the reranker is what makes the hybrid pipeline work; see [section 7](#7-testing-and-results).
-- **Every Streamlit visitor shared one index.** An audit with three browser windows showed that one visitor uploading a file changed what everyone else searched, and could even show them that file's contents. The models are now loaded once and shared, but each browser session has its own ChromaDB collection (idle ones are deleted after an hour). There's a test for it now.
+- **Every Streamlit visitor shared one index.** When I tested with three browser windows at once, one visitor uploading a file changed what everyone else searched, and could even show them that file's contents. The models are now loaded once and shared, but each browser session has its own ChromaDB collection (idle ones are deleted after an hour). There's a test for it now.
 - **An answer check that didn't check much.** The first version let through fake citations like `[7]`, answers with no citations, and wrong amounts like $2,200 (it compared "2" and "200" separately). I rewrote it to validate citation numbers and compare whole numbers, and added tests that feed it fake answers.
 - **Groq rate limits.** The free tier allows a limited number of tokens per minute, so running the full test report sometimes hit HTTP 429. The client now waits and retries as long as Groq asks, and the report marks any answer that didn't come from the LLM.
 - **Follow-up questions.** At first every short question was mixed with words from the previous one, so "When is the add/drop deadline?" after a library question also searched for "library". Now history is only used for real follow-ups ("what about Sunday?", "is it open on holidays?").
