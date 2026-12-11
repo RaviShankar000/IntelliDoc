@@ -153,6 +153,8 @@ I left those two bad rows in the CSV on purpose so the cleaning step has somethi
 
 Nothing in the code depends on the FAQ's columns. To check that, I added a second dataset, `campus_store.json`: a product catalogue for the campus store (item, price, stock, warranty, notes), stored as JSON wrapped in `{"records": [...]}`, again with one empty row and one duplicate. It cleans from 22 to 20 rows with the same code.
 
+Uploads are limited to 5,000 rows. I checked the limit with a generated 5,000-row CSV: cleaning took 0.3 s, embedding and indexing about 25 s on my laptop, and a question after that about 0.4 s. A 5,001-row file is rejected with "Dataset contains 5001 rows, which exceeds the 5000-row limit."
+
 It also handles messier uploads: CSVs saved from Excel (Windows-1252 encoding), semicolon- or tab-separated files, and JSON shaped as a list of objects or wrapped like `{"records": [...]}`. Bad files get a readable error instead of a crash.
 
 ### Step 2: Prepare documents (row → text chunk)
@@ -181,7 +183,7 @@ The vectors go into a ChromaDB collection using cosine distance. Each entry keep
 
 ### Step 5: Retrieve context
 
-For a question, the same model embeds it and ChromaDB returns the closest rows. Top-k defaults to 5 and can be changed in the UI (2–10). Each retrieved row keeps its cosine similarity, which the UI shows as "Sim 82%".
+For a question, the same model embeds it and ChromaDB returns the closest rows. Top-k defaults to 5 and can be changed in the UI (2–10). Each retrieved row keeps its cosine similarity, which the UI shows next to the source as "similarity 0.82". It is a measure of how close the row is to the question, not a confidence score, so I show it as a plain number rather than a percentage.
 
 ### Step 6: Generate the answer
 
@@ -247,6 +249,12 @@ While testing I noticed the prompt alone isn't always enough. If you ask "Who wo
    What it can't catch: a made-up claim with no numbers in it ("tuition includes a free laptop [1]") still passes, because checking that would need a second model to judge the sentence. The prompt and the relevance check are what prevent those.
 
 Every answer in the UI carries a label: a green Grounded Answer (with citations), an amber Partially Supported when a number isn't in the sources, Insufficient Evidence for a refusal, or Unverified (LLM unavailable) when no model could answer.
+
+A refusal also says which check stopped it, in a grey "Why:" line under the label:
+
+- "No row in the dataset matched this question closely enough, so the model wasn't asked." (the relevance check)
+- "Some rows looked related, but none of them contains this answer." (the model refused)
+- "The model's answer couldn't be traced back to the retrieved rows, so it was withheld." (the answer check)
 
 Two smaller things also help retrieval stay clean:
 
@@ -361,7 +369,7 @@ python run_retrieval_eval.py      # writes ../RETRIEVAL_REPORT.md
 
 ### Automated tests
 
-There are 98 pytest tests covering ingestion and cleaning (including near-duplicates and bad files), retrieval, spelling correction, citations, the refusal behaviour, partial answers, the answer check against fake citations and numbers, two Streamlit sessions not sharing data, the benchmark scoring and so on. They run offline (no API key needed) against a temporary database:
+There are 99 pytest tests covering ingestion and cleaning (including near-duplicates and bad files), retrieval, spelling correction, citations, the refusal behaviour, partial answers, the answer check against fake citations and numbers, two Streamlit sessions not sharing data, the benchmark scoring and so on. They run offline (no API key needed) against a temporary database:
 
 ```bash
 cd backend
@@ -478,7 +486,7 @@ All the suggested bonus features are in the Streamlit app:
 | Bonus feature | How it shows up |
 |---|---|
 | Retrieved source rows | "Inspect N Retrieved Source Rows" under each answer shows the full original rows |
-| Similarity scores | "Sim 82%" on every source pill; cosine and rerank scores in the expander |
+| Similarity scores | "similarity 0.82" on every source pill; cosine and rerank scores in the expander |
 | Conversation history | The last few messages are sent with each question (so follow-ups work), and past chats are listed under Recents |
 | Source citations | Answers cite rows inline as [1], [2], matching the numbered source pills |
 | Upload your own dataset | `+` in the input bar accepts CSV, JSON or PDF; it is cleaned, indexed and used immediately |
@@ -513,6 +521,8 @@ All the suggested bonus features are in the Streamlit app:
 - Groq's free tier allows 200,000 tokens a day for the 120B model. When that runs out the app switches to the 20B model, which is a bit weaker on tricky questions (see the false-premise case). If both run out, answers are labelled "Unverified (LLM unavailable)".
 - Uploaded files live only for the session (and until a restart) on the free hosting.
 - PDFs need a text layer; scanned PDFs are rejected because there's no OCR.
+- The embedding model (`all-MiniLM-L6-v2`) is English-only, so questions and data in other languages will retrieve poorly.
+- Exact numbers among near-identical rows: in my 5,000-row test, where thousands of rows differ only by a number, a question about "rule 4012" was found first by BM25 but lost again after fusion and reranking, because neither the vector model nor the cross-encoder is good at matching numbers. On the real datasets, ID questions like "What is the price of CS-102?" and "What does FAQ-013 say?" all found the right row.
 
 ---
 
