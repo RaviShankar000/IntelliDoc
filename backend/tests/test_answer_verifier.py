@@ -78,3 +78,12 @@ def test_refusals_explain_which_check_refused():
 
     answered = ga.generate_grounded_answer("tuition?", [CHUNK], req, FakeLLM("Tuition is $6,200 [1]."))
     assert answered.refusal_reason is None and answered.status == "Fully Supported"
+
+
+@pytest.mark.xfail(strict=True, reason=(
+    "Known limitation: a made-up claim with no numbers in it passes the answer check. "
+    "Catching it needs a second model to judge each sentence against its cited row."
+))
+def test_known_gap_made_up_claim_without_numbers():
+    result = AnswerVerifier().verify_answer("tuition?", "Tuition includes a free laptop [1].", [CHUNK], CITES)
+    assert result["grounded"] is False

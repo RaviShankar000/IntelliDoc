@@ -538,7 +538,7 @@ All the suggested bonus features are in the Streamlit app:
 
 - The dataset is small (35 rows), so the 100% scores mostly show the pipeline works end to end. A bigger, messier dataset would be a better test.
 - On my hard paraphrase set, plain vector search ranks the right row first more often (90%) than the full hybrid pipeline (83%), although the hybrid pipeline has every right row in its top 5. With a dataset this small, vector search plus the reranker would probably be enough; BM25 matters more for exact codes and names.
-- The answer check can't catch a made-up claim that has no numbers in it (see section 5).
+- The answer check can't catch a made-up claim that has no numbers in it (see section 5). There's a test for exactly this case (`test_known_gap_made_up_claim_without_numbers`), marked as an expected failure, so the gap is recorded in the code and not just here. The fix I'd try is an entailment model or a second LLM call that checks each sentence against the row it cites.
 - The relevance thresholds were tuned on the FAQ and then checked on one more dataset (the campus store). A very different domain could still need them adjusted; they're all settings (`GATE_*` in `backend/app/config/settings.py`).
 - The test report has 21 questions. That's enough to catch the failure types above, but I'd want 50+ before trusting the numbers, ideally written by someone other than me.
 - The false-premise question depends on the model: 120B corrects it, the smaller 20B still refuses it. A safe failure, but worth knowing.
