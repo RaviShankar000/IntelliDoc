@@ -1,5 +1,7 @@
 # IntelliDoc: RAG Chatbot for a University FAQ Dataset
 
+[![tests](https://github.com/RaviShankar000/IntelliDoc/actions/workflows/tests.yml/badge.svg)](https://github.com/RaviShankar000/IntelliDoc/actions/workflows/tests.yml)
+
 IntelliDoc is a chatbot that answers questions only from the dataset you give it. It finds the most relevant rows, sends just those rows to an open-weight LLM, and if the answer isn't in the data it says so instead of guessing:
 
 > I could not find this information in the provided dataset.
@@ -340,6 +342,8 @@ cd backend
 pip install -r requirements-dev.txt   # requirements.txt + pytest
 python -m pytest -q
 ```
+
+GitHub Actions runs the same tests on Python 3.9 and 3.11 on every push, and builds the React app (`.github/workflows/tests.yml`).
 
 ---
 
