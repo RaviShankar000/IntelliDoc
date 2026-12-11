@@ -25,6 +25,28 @@ def test_context_compressor():
     assert "Q3 revenue" in compressed[0].compressed_text
 
 
+def test_compressor_keeps_dataset_rows_whole():
+    # Regression: splitting at the dots in "Ph.D." dropped "Full-time Ph.D.", so the
+    # model saw "students receive a monthly stipend of $1,800" and refused.
+    text = ("Question: Are research assistantships funded for M.S. and Ph.D. students? "
+            "Answer: Full-time Ph.D. students receive a monthly stipend of $1,800 plus full tuition waiver. "
+            "Selected M.S. thesis students receive a $900 monthly research assistantship stipend.")
+    row = DocumentChunk(chunk_id="r", document_id="d", document_name="faq.csv", page_number=11,
+                        text=text, char_count=len(text), row_data={"id": "FAQ-011"})
+    out = ContextCompressor().compress_chunks("How much is the monthly stipend for PhD students?", [row])
+    assert out[0].compressed_text == text
+
+
+def test_compressor_does_not_split_inside_abbreviations():
+    text = ("Full-time Ph.D. students receive a monthly stipend of $1,800. "
+            "The library opens at 8 AM. Parking is free.")
+    page = DocumentChunk(chunk_id="p", document_id="d", document_name="handbook.pdf", page_number=3,
+                         text=text, char_count=len(text))
+    out = ContextCompressor().compress_chunks("monthly stipend amount", [page])
+    assert "Full-time Ph.D. students receive a monthly stipend of $1,800." in out[0].compressed_text
+    assert "Parking" not in out[0].compressed_text
+
+
 def test_bm25_search_is_consistent_while_reindexing():
     engine = BM25SearchEngine()
     mk = lambda i: DocumentChunk(chunk_id=f"c{i}", document_id="d", document_name="x", page_number=1, text=f"token{i} shared words", char_count=10)

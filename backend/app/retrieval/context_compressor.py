@@ -15,7 +15,14 @@ class ContextCompressor:
         compressed_list: List[DocumentChunk] = []
 
         for chunk in chunks:
-            sentences = re.split(r'(?<=[.!?])\s+', chunk.text)
+            if chunk.row_data:
+                # A dataset row is already short, and dropping a sentence can drop the
+                # qualifier the answer depends on ("Full-time Ph.D. students receive...").
+                compressed_list.append(chunk.model_copy(update={"compressed_text": chunk.text}))
+                continue
+            # Split at a full stop only when the next sentence starts with a capital,
+            # so abbreviations such as "Ph.D. students" or "M.S. thesis" stay whole.
+            sentences = re.split(r'(?<=[.!?])\s+(?=[A-Z"\'(\[])', chunk.text)
             relevant_sentences = []
 
             for sent in sentences:
