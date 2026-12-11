@@ -6,7 +6,14 @@ IntelliDoc is a chatbot that answers questions only from the dataset you give it
 
 > I could not find this information in the provided dataset.
 
-**Live app (Streamlit):** https://intellidoc-nw7kkgebbtrgtz82kr6sbq.streamlit.app/
+In short:
+
+- **Grounding isn't left to the prompt.** A relevance check refuses before the LLM is called when no row matches, and an answer check rejects citations that point at rows the model never saw.
+- **Honest retrieval numbers.** On 29 hard paraphrases, adding BM25 to vector search *lowers* Recall@1 (0.90 to 0.69); the cross-encoder reranker brings it back to 0.83 with every right row in the top 5. Section 11 explains why I kept it.
+- **Tested beyond the happy path.** A 21-question report with 9 edge cases (prompt injection, false premise, partial and near-miss questions, typos), plus a second dataset with a completely different schema.
+- **99 automated tests**, run by CI on Python 3.9 and 3.11 on every push.
+
+**Live app (Streamlit):** https://intellidoc-nw7kkgebbtrgtz82kr6sbq.streamlit.app/ (last checked working on 12 December 2026)
 
 The app runs on free hosting. If nobody has opened it for a while, the first load takes about a minute while the models start; after that answers come back in 1–2 seconds.
 
@@ -51,7 +58,6 @@ You can also upload your own CSV, JSON or PDF with the `+` button, for example `
 11. [Design decisions and tradeoffs](#11-design-decisions-and-tradeoffs)
 12. [Problems I ran into](#12-problems-i-ran-into)
 13. [Limitations and what I'd improve](#13-limitations-and-what-id-improve)
-14. [Beyond the assignment](#14-beyond-the-assignment-react--fastapi-version)
 
 ---
 
@@ -154,7 +160,7 @@ I left those two bad rows in the CSV on purpose so the cleaning step has somethi
 
 Nothing in the code depends on the FAQ's columns. To check that, I added a second dataset, `campus_store.json`: a product catalogue for the campus store (item, price, stock, warranty, notes), stored as JSON wrapped in `{"records": [...]}`, again with one empty row and one duplicate. It cleans from 22 to 20 rows with the same code.
 
-Uploads are limited to 5,000 rows. I checked the limit with a generated 5,000-row CSV: cleaning took 0.3 s, embedding and indexing about 25 s on my laptop, and a question after that about 0.4 s. A 5,001-row file is rejected with "Dataset contains 5001 rows, which exceeds the 5000-row limit."
+Uploads are limited to 5,000 rows, because indexing time grows with every row and the whole index lives in memory; the cost is that a bigger dataset has to be split. I checked the limit with a generated 5,000-row CSV: cleaning took 0.3 s, embedding and indexing about 25 s on my laptop, and a question after that about 0.4 s. A 5,001-row file is rejected with "Dataset contains 5001 rows, which exceeds the 5000-row limit."
 
 It also handles messier uploads: CSVs saved from Excel (Windows-1252 encoding), semicolon- or tab-separated files, and JSON shaped as a list of objects or wrapped like `{"records": [...]}`. Bad files get a readable error instead of a crash.
 
@@ -511,6 +517,8 @@ All the suggested bonus features are in the Streamlit app:
 | LLM | Groq `gpt-oss-120b`, with `gpt-oss-20b` as an automatic backup | Open-weight, fast and free at this volume. The backup keeps the app answering when the daily quota of the 120B model runs out; it's weaker on tricky questions. |
 | Dependency versions | Ranges with an upper bound (`pandas>=2.0,<3.0`), the tested version noted next to each | Exact pins would break the hosted app: Streamlit Cloud runs Python 3.14, and some of the exact versions I developed with (e.g. numpy 2.0.2) have no packages for it. The upper bounds stop a future major release from slipping in, and CI tests both ends (Python 3.9 and 3.11). |
 
+**Why keep BM25 if vector search ranks paraphrases better?** Because it's what finds exact codes and IDs. In my 5,000-row test, BM25 ranked the row for "rule 4012" first while vector search didn't have it in its top 20; on the real data, questions like "What is the price of CS-102?" depend on that exact match. The reranker is the price of keeping it: without it, BM25's noise costs accuracy on paraphrased questions.
+
 ## 12. Problems I ran into
 
 - **The LLM answering out-of-dataset questions anyway.** Even with a strict prompt, it sometimes answered from the loosely related rows it was given. Fixed with the relevance check before the LLM and the answer check after it ([section 5](#5-the-grounding-rule-no-answers-from-general-knowledge)).
@@ -542,23 +550,4 @@ All the suggested bonus features are in the Streamlit app:
 
 ---
 
-## 14. Beyond the assignment: React + FastAPI version
-
-Alongside the Streamlit app I also built the same pipeline as a web app with a separate backend: a React front end in `frontend/` and a FastAPI backend in `backend/app/`. It isn't part of the assignment, so I run it locally rather than linking a live copy.
-
-It adds per-browser sessions (each visitor only sees their own uploads), PDF documents with page citations, and two more retrieval modes for long PDFs. The Streamlit app and the API share the same code under `backend/app/`, so the retrieval and grounding logic is identical in both.
-
-To run it locally:
-
-```bash
-# terminal 1 – API
-cd backend && source venv/bin/activate
-uvicorn app.main:app --reload --port 8000     # docs at http://localhost:8000/docs
-
-# terminal 2 – website
-cd frontend
-npm install
-npm run dev                                    # http://localhost:5173
-```
-
-The root `Dockerfile` and `render.yaml` build the API for hosting (it runs the models on ONNX Runtime so it fits a 512 MB instance).
+I also built the same pipeline as a React + FastAPI web app; it isn't part of the assignment, so it's described separately in [ADVANCED.md](ADVANCED.md).
