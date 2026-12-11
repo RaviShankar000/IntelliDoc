@@ -5,11 +5,16 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import settings
 from app.api import routes_documents, routes_chat, routes_retrieval
 from app.services.cleanup_service import cleanup_manager
+import logging
+from app.config import configure_logging
+
+configure_logging()
+logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Startup Lifespan logic
-    print(f"[{settings.PROJECT_NAME}] Starting server...")
+    logger.info(f"[{settings.PROJECT_NAME}] Starting server...")
     routes_documents.rehydrate_documents_from_disk()
     if (
         routes_documents.SAMPLE_DOC_ID not in routes_documents.DOCUMENT_REGISTRY
@@ -17,14 +22,14 @@ async def lifespan(app: FastAPI):
     ):
         try:
             routes_documents.load_sample_dataset()
-            print("[Startup] Auto-loaded default University FAQ dataset.")
+            logger.info("[Startup] Auto-loaded default University FAQ dataset.")
         except Exception as e:
-            print(f"[Startup] Sample dataset auto-load skipped: {e}")
+            logger.info(f"[Startup] Sample dataset auto-load skipped: {e}")
     cleanup_manager.start_worker()
     yield
     # Shutdown Lifespan logic
     cleanup_manager.stop_worker()
-    print(f"[{settings.PROJECT_NAME}] Shutdown complete.")
+    logger.info(f"[{settings.PROJECT_NAME}] Shutdown complete.")
 
 app = FastAPI(
     title=settings.PROJECT_NAME,

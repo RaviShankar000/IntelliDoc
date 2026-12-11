@@ -1,0 +1,637 @@
+/* IntelliDoc Streamlit theme: mirrors the React app's layout (frontend/src/components). */
+/* Hide default Streamlit header chrome & built-in hover sidebar arrows */
+header[data-testid="stHeader"],
+div[data-testid="stToolbar"],
+div[data-testid="stDecoration"],
+div[data-testid="stStatusWidget"],
+div[data-testid="stSidebarCollapseButton"],
+div[data-testid="stExpandSidebarButton"],
+#MainMenu,
+footer {
+    display: none !important;
+}
+
+.stApp,
+section.stMain,
+div[data-testid="stMainBlockContainer"] {
+    background-color: #0D0D0D !important;
+    color: #ECECEC !important;
+}
+
+.block-container {
+    padding-top: 0.75rem !important;
+    padding-bottom: 1rem !important;
+    padding-left: 1.75rem !important;
+    padding-right: 1.75rem !important;
+    max-width: 100% !important;
+}
+
+/* Full-height edge-to-edge collapsible left sidebar */
+section[data-testid="stSidebar"] {
+    background-color: #171717 !important;
+    border-right: 1px solid #262626 !important;
+    border-radius: 0 !important;
+    margin: 0 !important;
+    height: 100vh !important;
+    top: 0 !important;
+    width: 256px !important;
+    min-width: 256px !important;
+    max-width: 256px !important;
+}
+section[data-testid="stSidebar"] > div:first-child {
+    padding: 0.65rem 0.65rem 1rem 0.65rem !important;
+    height: 100vh !important;
+}
+section[data-testid="stSidebar"] span[data-testid="stIconMaterial"] {
+    font-size: 16px !important;
+    width: 16px !important;
+    height: 16px !important;
+    line-height: 16px !important;
+    color: #B4B4B4 !important;
+}
+
+.id-sidebar-brand {
+    font-size: 14px;
+    font-weight: 500;
+    color: #ECECEC;
+    padding: 6px 8px 10px 8px;
+}
+.id-sidebar-label {
+    font-size: 11px;
+    font-weight: 500;
+    color: #8E8E8E;
+    padding: 12px 8px 4px 8px;
+}
+.id-doc-pill {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 8px;
+    border-radius: 8px;
+    background-color: #212121;
+    color: #ECECEC;
+    font-size: 12px;
+    margin-bottom: 4px;
+}
+.id-doc-badge {
+    font-size: 10px;
+    color: #8E8E8E;
+    background: #171717;
+    padding: 2px 6px;
+    border-radius: 4px;
+}
+
+/* Clean borderless hover buttons */
+.stButton > button {
+    background-color: transparent !important;
+    color: #ECECEC !important;
+    border: 1px solid transparent !important;
+    border-radius: 8px !important;
+    font-size: 13px !important;
+    padding: 0.42rem 0.6rem !important;
+    text-align: left !important;
+    justify-content: flex-start !important;
+    gap: 8px !important;
+    transition: background-color 0.15s ease;
+}
+.stButton > button:hover {
+    background-color: #212121 !important;
+    border-color: transparent !important;
+}
+
+/* Top-right header badges & Pipeline pill toggle */
+.id-live-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    background-color: #171717;
+    border: 1px solid #262626;
+    border-radius: 9999px;
+    padding: 6px 12px;
+    font-size: 12px;
+    line-height: 1.25;
+    color: #B4B4B4;
+    white-space: nowrap;
+}
+.id-green-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 9999px;
+    background-color: #10b981;
+    display: inline-block;
+}
+div[data-testid="stColumn"]:has(.id-pipe-marker) + div[data-testid="stColumn"] .stButton > button {
+    background-color: #171717 !important;
+    border: 1px solid #262626 !important;
+    border-radius: 9999px !important;
+    padding: 6px 12px !important;
+    min-height: 0 !important;
+    line-height: 1.25 !important;
+    font-size: 12px !important;
+    color: #B4B4B4 !important;
+    justify-content: center !important;
+    width: auto !important;
+    white-space: nowrap !important;
+}
+div[data-testid="stColumn"]:has(.id-pipe-marker) + div[data-testid="stColumn"] .stButton > button:hover {
+    background-color: #212121 !important;
+    border-color: #262626 !important;
+    color: #ECECEC !important;
+}
+div[data-testid="stColumn"]:has(.id-pipe-marker) + div[data-testid="stColumn"] span[data-testid="stIconMaterial"] {
+    font-size: 15px !important;
+    width: 15px !important;
+    height: 15px !important;
+}
+
+/* Center Hero */
+.id-hero {
+    text-align: center;
+    padding-top: 15vh;
+    padding-bottom: 1.6rem;
+}
+.id-hero h1 {
+    font-size: 30px;
+    font-weight: 500;
+    color: #ECECEC;
+    letter-spacing: -0.02em;
+    margin: 0;
+}
+
+/* Top-left single-row header alignment (toggle + IntelliDoc side-by-side) */
+div[data-testid="stElementContainer"]:has(.id-sb-toggle-marker) {
+    display: none !important;
+}
+.id-pipe-marker {
+    display: none;
+}
+div[data-testid="stHorizontalBlock"]:has(.id-sb-toggle-marker):not(:has(div[data-testid="stHorizontalBlock"])) {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    gap: 10px !important;
+    height: 56px !important;
+}
+div[data-testid="stColumn"]:has(.id-sb-toggle-marker) {
+    flex: 0 0 36px !important;
+    width: 36px !important;
+    min-width: 36px !important;
+    max-width: 36px !important;
+}
+div[data-testid="stColumn"]:has(.id-sb-toggle-marker) + div[data-testid="stColumn"] {
+    flex: 1 1 auto !important;
+    width: auto !important;
+    min-width: 0 !important;
+    display: flex !important;
+    align-items: center !important;
+}
+div[data-testid="stColumn"]:has(.id-sb-toggle-marker) div[data-testid="stElementContainer"],
+div[data-testid="stColumn"]:has(.id-pipe-marker) div[data-testid="stElementContainer"] {
+    margin-bottom: 0 !important;
+}
+div[data-testid="stColumn"]:has(.id-sb-toggle-marker) .stButton > button {
+    background-color: transparent !important;
+    border: none !important;
+    border-radius: 8px !important;
+    width: 34px !important;
+    height: 34px !important;
+    min-height: 34px !important;
+    padding: 0 !important;
+    justify-content: center !important;
+    color: #8E8E8E !important;
+}
+div[data-testid="stColumn"]:has(.id-sb-toggle-marker) .stButton > button:hover {
+    background-color: #212121 !important;
+    color: #ECECEC !important;
+}
+div[data-testid="stColumn"]:has(.id-sb-toggle-marker) span[data-testid="stIconMaterial"] {
+    font-size: 17px !important;
+    width: 17px !important;
+    height: 17px !important;
+}
+
+/* Single Unified ChatGPT Prompt Pill — scoped ONLY to the innermost horizontal block */
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    background-color: #212121 !important;
+    border: 1px solid #303030 !important;
+    border-radius: 9999px !important;
+    padding: 4px 8px 4px 6px !important;
+    align-items: center !important;
+    gap: 4px !important;
+    width: 100% !important;
+    max-width: 760px !important;
+    margin: 0 auto !important;
+    min-height: 48px !important;
+    box-sizing: border-box !important;
+    overflow: hidden !important;
+}
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])):focus-within {
+    border-color: #424242 !important;
+}
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) > div[data-testid="stColumn"] {
+    display: flex !important;
+    align-items: center !important;
+    min-width: 0 !important;
+}
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) > div[data-testid="stColumn"]:first-child {
+    flex: 0 0 36px !important;
+    width: 36px !important;
+    max-width: 36px !important;
+}
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) > div[data-testid="stColumn"]:nth-child(2) {
+    flex: 1 1 0% !important;
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    overflow: hidden !important;
+}
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) > div[data-testid="stColumn"]:last-child {
+    flex: 0 0 auto !important;
+    width: auto !important;
+    max-width: none !important;
+    justify-content: flex-end !important;
+}
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) div[data-testid="stElementContainer"] {
+    margin-bottom: 0 !important;
+    width: 100% !important;
+    min-width: 0 !important;
+}
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) div[data-testid="stChatInput"],
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) div[data-testid="stChatInput"] > div,
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) div[data-testid="stChatInput"] div[data-baseweb="base-input"],
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) div[data-testid="stChatInput"] div[data-baseweb="textarea"] {
+    background-color: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+}
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) div[data-testid="stChatInput"] > div {
+    display: flex !important;
+    align-items: center !important;
+}
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) div[data-testid="stChatInput"] div[data-baseweb="textarea"] {
+    flex: 1 1 0% !important;
+}
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) div[data-testid="stChatInput"] textarea {
+    background-color: transparent !important;
+    color: #ECECEC !important;
+    font-size: 14px !important;
+    padding-top: 8px !important;
+    padding-bottom: 8px !important;
+    min-width: 0 !important;
+}
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) button[data-testid="stChatInputSubmitButton"] {
+    border-radius: 9999px !important;
+    width: 32px !important;
+    height: 32px !important;
+    flex: 0 0 auto !important;
+    flex-shrink: 0 !important;
+    background-color: #303030 !important;
+    color: #ECECEC !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    margin-right: 2px !important;
+}
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) button[data-testid="stChatInputSubmitButton"]:not(:disabled):hover {
+    background-color: #ECECEC !important;
+    color: #0D0D0D !important;
+}
+/* Left + attach icon inside the pill */
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) > div[data-testid="stColumn"]:first-child div[data-testid="stPopover"] > button {
+    background-color: transparent !important;
+    border: none !important;
+    border-radius: 9999px !important;
+    width: 34px !important;
+    height: 34px !important;
+    min-height: 34px !important;
+    padding: 0 !important;
+    justify-content: center !important;
+    color: #B4B4B4 !important;
+    font-size: 20px !important;
+    font-weight: 400 !important;
+}
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) > div[data-testid="stColumn"]:first-child div[data-testid="stPopover"] > button:hover {
+    background-color: #303030 !important;
+    color: #ECECEC !important;
+}
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) > div[data-testid="stColumn"]:first-child div[data-testid="stPopover"] > button svg {
+    display: none !important;
+}
+/* Right mode selector inside the pill — strictly single-line */
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) > div[data-testid="stColumn"]:last-child div[data-testid="stPopover"] > button {
+    background-color: transparent !important;
+    border: none !important;
+    border-radius: 9999px !important;
+    padding: 4px 10px !important;
+    min-height: 32px !important;
+    font-size: 12px !important;
+    color: #B4B4B4 !important;
+    justify-content: center !important;
+    white-space: nowrap !important;
+    width: auto !important;
+    flex-shrink: 0 !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 4px !important;
+}
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) > div[data-testid="stColumn"]:last-child div[data-testid="stPopover"] > button p,
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) > div[data-testid="stColumn"]:last-child div[data-testid="stPopover"] > button span {
+    white-space: nowrap !important;
+}
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) > div[data-testid="stColumn"]:last-child div[data-testid="stPopover"] > button:hover {
+    background-color: #2E2E2E !important;
+    color: #ECECEC !important;
+}
+
+.id-status-line {
+    text-align: center;
+    font-size: 11px;
+    color: #8E8E8E;
+    max-width: 760px;
+    margin: 10px auto 0 auto;
+}
+
+/* Right Pipeline Drawer */
+.id-pipe-drawer {
+    background-color: #171717;
+    border: 1px solid #262626;
+    border-radius: 12px;
+    padding: 14px;
+}
+.id-pipe-title {
+    font-size: 12px;
+    font-weight: 500;
+    color: #ECECEC;
+}
+.id-pipe-sub {
+    font-size: 11px;
+    color: #8E8E8E;
+    padding-bottom: 10px;
+    margin-bottom: 10px;
+    border-bottom: 1px solid #262626;
+}
+.id-step-card {
+    background-color: #0D0D0D;
+    border: 1px solid #262626;
+    border-radius: 8px;
+    padding: 9px 10px;
+    margin-bottom: 8px;
+}
+.id-step-top {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 3px;
+}
+.id-step-num {
+    width: 17px;
+    height: 17px;
+    border-radius: 9999px;
+    background-color: #212121;
+    color: #ECECEC;
+    font-size: 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+.id-step-name {
+    font-size: 12px;
+    color: #ECECEC;
+}
+.id-step-desc {
+    font-size: 11px;
+    color: #8E8E8E;
+    padding-left: 25px;
+    line-height: 1.4;
+}
+
+/* Messages */
+div[data-testid="stChatMessage"] {
+    background-color: transparent !important;
+    border: none !important;
+}
+.id-user-bubble {
+    display: flex;
+    justify-content: flex-end;
+    margin: 8px 0;
+}
+.id-user-pill {
+    background-color: #212121;
+    border: 1px solid #303030;
+    color: #ECECEC;
+    padding: 10px 16px;
+    border-radius: 20px;
+    font-size: 14px;
+    max-width: 78%;
+    line-height: 1.5;
+}
+.id-ground-ok {
+    color: #10b981;
+    font-size: 11px;
+    margin-bottom: 6px;
+}
+.id-ground-warn {
+    color: #f59e0b;
+    font-size: 11px;
+    margin-bottom: 6px;
+}
+.id-cite-pill {
+    display: inline-block;
+    background-color: #171717;
+    border: 1px solid #262626;
+    color: #ECECEC;
+    font-size: 11px;
+    padding: 3px 10px;
+    border-radius: 9999px;
+    margin: 4px 6px 4px 0;
+}
+.id-cite-sim {
+    color: #10b981;
+    margin-left: 6px;
+    font-size: 10px;
+}
+/* ===== React-matching layout (frontend/src/components/*.jsx) ===== */
+/* Sidebar rows: tight spacing, left-aligned, 12px */
+section[data-testid="stSidebar"] div[data-testid="stVerticalBlock"] { gap: 2px !important; }
+section[data-testid="stSidebar"] > div:first-child { padding: 0 8px 56px 8px !important; }
+section[data-testid="stSidebar"] div[data-testid="stHorizontalBlock"] {
+    flex-wrap: nowrap !important; align-items: center !important; gap: 0 !important;
+    height: 56px; padding: 0 4px; margin-bottom: 2px;
+}
+section[data-testid="stSidebar"] div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:first-child { flex: 1 1 auto !important; min-width: 0 !important; }
+section[data-testid="stSidebar"] div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:last-child { flex: 0 0 32px !important; width: 32px !important; min-width: 32px !important; }
+.id-sidebar-brand { font-size: 14px; font-weight: 500; color: #ECECEC; padding: 4px 8px; letter-spacing: -0.01em; }
+section[data-testid="stSidebar"] .stButton > button {
+    width: 100% !important; min-height: 0 !important; padding: 8px 10px !important;
+    font-size: 12px !important; font-weight: 400 !important; color: #B4B4B4 !important;
+    justify-content: flex-start !important; text-align: left !important; gap: 10px !important;
+}
+section[data-testid="stSidebar"] .stButton > button:hover { background-color: #212121 !important; color: #ECECEC !important; }
+section[data-testid="stSidebar"] .stButton > button > div,
+section[data-testid="stSidebar"] .stButton > button div[data-testid="stMarkdownContainer"] {
+    justify-content: flex-start !important; text-align: left !important; min-width: 0 !important;
+}
+section[data-testid="stSidebar"] .stButton > button p {
+    font-size: 12px !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important;
+}
+.st-key-nav_new_chat button { color: #ECECEC !important; }
+.st-key-sb_collapse button {
+    width: 30px !important; height: 30px !important; padding: 0 !important; justify-content: center !important; color: #8E8E8E !important;
+}
+section[data-testid="stSidebar"] div[class*="st-key-rec_"] span[data-testid="stIconMaterial"] { color: #8E8E8E !important; font-size: 14px !important; }
+.id-nav-count {
+    position: relative; height: 0; top: -27px; text-align: right; padding-right: 12px;
+    font-size: 11px; color: #8E8E8E; pointer-events: none;
+}
+section[data-testid="stSidebar"] div[data-testid="stElementContainer"]:has(.id-nav-count) { height: 0 !important; margin: 0 !important; }
+.id-sidebar-label { font-size: 11px; font-weight: 500; color: #8E8E8E; padding: 16px 10px 6px 10px; }
+.id-sidebar-empty { font-size: 12px; color: #8E8E8E; padding: 4px 10px; }
+.id-doc-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    padding: 6px 10px; border-radius: 8px; font-size: 12px; color: #B4B4B4;
+}
+.id-doc-row:hover { background-color: #212121; color: #ECECEC; }
+.id-doc-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.id-doc-name > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.id-doc-badge { font-size: 10px; color: #8E8E8E; background: #212121; padding: 2px 6px; border-radius: 4px; flex-shrink: 0; }
+.id-sidebar-footer {
+    position: fixed; bottom: 0; left: 0; width: 256px; box-sizing: border-box;
+    padding: 12px 16px; border-top: 1px solid #262626; background: #171717;
+    font-size: 11px; color: #8E8E8E; z-index: 5;
+}
+
+/* Header status pill: 11px like the React header */
+.id-live-badge { font-size: 11px !important; padding: 4px 10px !important; }
+
+/* Assistant messages: no avatar, status row, 14px text */
+div[data-testid="stChatMessageAvatarAssistant"],
+div[data-testid="stChatMessageAvatarUser"],
+div[data-testid="stChatMessage"] > div:first-child:has(span[data-testid="stIconMaterial"]) { display: none !important; }
+div[data-testid="stChatMessage"] { padding: 0 !important; gap: 0 !important; max-width: 768px; margin: 0 auto 24px auto !important; }
+div[data-testid="stChatMessage"] div[data-testid="stMarkdownContainer"] p,
+div[data-testid="stChatMessage"] div[data-testid="stMarkdownContainer"] li { font-size: 14px !important; line-height: 1.65 !important; color: #ECECEC; }
+.id-meta-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 11px; margin-bottom: 8px; }
+.id-meta-row .id-ground-ok, .id-meta-row .id-ground-warn { display: inline-flex; align-items: center; gap: 4px; margin: 0; }
+.id-model-pill { color: #8E8E8E; background: #171717; border: 1px solid #303030; padding: 1px 8px; border-radius: 4px; }
+.id-latency { color: #8E8E8E; }
+.id-user-bubble { max-width: 768px; margin: 8px auto 24px auto; }
+.id-user-pill { font-size: 14px; border-radius: 24px; }
+
+/* Prompt pill: React order "+ | text | Hybrid RAG v | (send)" — the send
+   button lives inside st.chat_input, so pin it to the pill's right edge. */
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) {
+    position: relative !important; max-width: 768px !important; padding: 6px 48px 6px 8px !important; min-height: 52px !important;
+}
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) > div[data-testid="stColumn"]:nth-child(2),
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) > div[data-testid="stColumn"]:nth-child(2) *:not(button):not(svg):not(path) {
+    position: static !important; overflow: visible !important;
+}
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) button[data-testid="stChatInputSubmitButton"] {
+    position: absolute !important; right: 8px !important; top: 50% !important; transform: translateY(-50%) !important;
+    width: 32px !important; height: 32px !important; margin: 0 !important;
+    background-color: #ECECEC !important; color: #0D0D0D !important;
+}
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) button[data-testid="stChatInputSubmitButton"]:disabled {
+    background-color: #303030 !important; color: #8E8E8E !important;
+}
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) div[data-testid="stChatInput"] textarea::placeholder { color: #8E8E8E !important; }
+.id-status-line { max-width: 768px !important; }
+
+/* Once a chat has started, dock the prompt bar at the bottom (React layout). */
+div[data-testid="stElementContainer"]:has(.id-bottom-dock-marker) { height: 0 !important; margin: 0 !important; }
+.stApp:has(.id-bottom-dock-marker) div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) {
+    position: fixed !important; z-index: 60 !important; bottom: 44px !important;
+    left: calc(var(--id-main-left) + (100vw - var(--id-main-left)) / 2) !important; transform: translateX(-50%) !important;
+    width: min(768px, calc(100vw - var(--id-main-left) - 48px)) !important;
+}
+.stApp:has(.id-bottom-dock-marker) .id-status-line {
+    position: fixed; z-index: 60; bottom: 16px; margin: 0 !important;
+    left: calc(var(--id-main-left) + (100vw - var(--id-main-left)) / 2); transform: translateX(-50%);
+    width: min(768px, calc(100vw - var(--id-main-left) - 48px));
+}
+.id-bottom-fade {
+    position: fixed; z-index: 55; bottom: 0; right: 0; left: var(--id-main-left);
+    height: 112px; background: #0D0D0D; pointer-events: none;
+}
+.stApp:has(.id-bottom-dock-marker) .block-container { padding-bottom: 140px !important; }
+/* ---- pass 2: placement fixes ---- */
+div[data-testid="stSidebarHeader"] { display: none !important; }
+.block-container { padding-top: 0 !important; }
+/* Main header row: 56px tall, left = toggle + title, right = pill + Pipeline flush right */
+div[data-testid="stMainBlockContainer"] > div > div > div[data-testid="stHorizontalBlock"]:first-of-type,
+div[data-testid="stHorizontalBlock"]:has(.id-sb-toggle-marker):has(.id-pipe-marker) {
+    height: 56px !important; align-items: center !important; margin-bottom: 0 !important;
+}
+div[data-testid="stHorizontalBlock"]:has(.id-pipe-marker):not(:has(div[data-testid="stHorizontalBlock"])) {
+    justify-content: flex-end !important; align-items: center !important; gap: 10px !important; flex-wrap: nowrap !important;
+}
+div[data-testid="stHorizontalBlock"]:has(.id-pipe-marker):not(:has(div[data-testid="stHorizontalBlock"])) > div[data-testid="stColumn"] {
+    flex: 0 0 auto !important; width: auto !important; min-width: 0 !important;
+}
+div[data-testid="stColumn"]:has(.id-pipe-marker) + div[data-testid="stColumn"] .stButton > button { padding: 6px 12px !important; font-size: 12px !important; gap: 6px !important; }
+div[data-testid="stColumn"]:has(.id-pipe-marker) + div[data-testid="stColumn"] .stButton > button p { font-size: 12px !important; }
+
+/* Sidebar: brand row at the very top, compact 32px rows, React spacing */
+section[data-testid="stSidebar"] > div:first-child { padding-top: 0 !important; }
+section[data-testid="stSidebar"] div[data-testid="stHorizontalBlock"] { height: 56px !important; margin-bottom: 4px !important; }
+.st-key-sb_collapse button { border: none !important; background: transparent !important; }
+.st-key-sb_collapse button:hover { background: #212121 !important; color: #ECECEC !important; }
+section[data-testid="stSidebar"] .stButton > button { height: 32px !important; padding: 0 10px !important; }
+section[data-testid="stSidebar"] .stButton > button > span:first-child { margin: 0 !important; }
+section[data-testid="stSidebar"] .stButton > button p { line-height: 16px !important; margin: 0 !important; }
+.id-nav-count { top: -24px; }
+.id-sidebar-label { padding: 20px 10px 6px 10px; }
+
+/* Prompt pill: "+" icon, borderless mode chip, arrow-up send */
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) button[data-testid="stPopoverButton"] {
+    background: transparent !important; border: none !important; box-shadow: none !important; min-height: 32px !important;
+}
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) > div[data-testid="stColumn"]:first-child button[data-testid="stPopoverButton"] {
+    width: 32px !important; height: 32px !important; padding: 0 !important; border-radius: 9999px !important; justify-content: center !important; color: #B4B4B4 !important;
+}
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) > div[data-testid="stColumn"]:first-child button[data-testid="stPopoverButton"] > div:last-child { display: none !important; }
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) > div[data-testid="stColumn"]:first-child button[data-testid="stPopoverButton"] span[data-testid="stIconMaterial"] { font-size: 18px !important; color: #B4B4B4 !important; }
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) button[data-testid="stPopoverButton"]:hover { background: #2A2A2A !important; color: #ECECEC !important; }
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) > div[data-testid="stColumn"]:last-child button[data-testid="stPopoverButton"] { padding: 6px 10px !important; color: #B4B4B4 !important; font-size: 12px !important; }
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) > div[data-testid="stColumn"]:last-child button[data-testid="stPopoverButton"] p { font-size: 12px !important; }
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) > div[data-testid="stColumn"]:last-child button[data-testid="stPopoverButton"] svg { width: 14px !important; height: 14px !important; color: #8E8E8E !important; }
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) button[data-testid="stChatInputSubmitButton"] svg { display: none !important; }
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stChatInput"]):not(:has(div[data-testid="stHorizontalBlock"])) button[data-testid="stChatInputSubmitButton"]::after {
+    content: ""; width: 16px; height: 16px; background-color: currentColor;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12 7-7 7 7'/%3E%3Cpath d='M12 19V5'/%3E%3C/svg%3E") center / contain no-repeat;
+            mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12 7-7 7 7'/%3E%3Cpath d='M12 19V5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+/* ---- pass 3 ---- */
+/* <style>-only markdown blocks still take a row + 1rem gap; collapse them so the
+   header sits on the same 56px line as the sidebar brand (styles still apply). */
+div[data-testid="stMainBlockContainer"] div[data-testid="stElementContainer"]:has(style):not(:has(.id-bottom-dock-marker)):not(:has(.id-pipe-marker)):not(:has(.id-sb-toggle-marker)) {
+    display: none !important;
+}
+div[data-testid="stMainBlockContainer"] > div > div[data-testid="stVerticalBlock"] { gap: 0 !important; }
+div[data-testid="stMainBlockContainer"] > div > div[data-testid="stVerticalBlock"] > div[data-testid="stElementContainer"],
+div[data-testid="stMainBlockContainer"] > div > div[data-testid="stVerticalBlock"] > div[data-testid="stLayoutWrapper"],
+div[data-testid="stMainBlockContainer"] > div > div[data-testid="stVerticalBlock"] > div[data-testid="stHorizontalBlock"] { margin-bottom: 1rem; }
+div[data-testid="stMainBlockContainer"] > div > div[data-testid="stVerticalBlock"] > div[data-testid="stHorizontalBlock"]:first-of-type { margin-bottom: 0; }
+/* Header right: pill and Pipeline button share one centre line */
+div[data-testid="stColumn"]:has(.id-pipe-marker),
+div[data-testid="stColumn"]:has(.id-pipe-marker) + div[data-testid="stColumn"] { display: flex !important; align-items: center !important; }
+div[data-testid="stColumn"]:has(.id-pipe-marker) div[data-testid="stMarkdownContainer"],
+div[data-testid="stColumn"]:has(.id-pipe-marker) div[data-testid="stMarkdown"] { margin: 0 !important; }
+div[data-testid="stColumn"]:has(.id-pipe-marker) + div[data-testid="stColumn"] .stButton > button { height: 30px !important; min-height: 30px !important; }
+.id-live-badge { height: 26px; box-sizing: border-box; }
+div[data-testid="stColumn"]:has(.id-sb-toggle-marker) + div[data-testid="stColumn"] div[data-testid="stElementContainer"],
+div[data-testid="stColumn"]:has(.id-sb-toggle-marker) + div[data-testid="stColumn"] div[data-testid="stMarkdownContainer"],
+div[data-testid="stColumn"]:has(.id-sb-toggle-marker) + div[data-testid="stColumn"] div[data-testid="stMarkdown"] { margin: 0 !important; }
+div[data-testid="stColumn"]:has(.id-sb-toggle-marker) + div[data-testid="stColumn"] > div { justify-content: center !important; }
+/* Main-area action buttons (Compare Modes / Run Benchmark) look like buttons */
+.st-key-compare_modes button, .st-key-run_benchmark button {
+    background-color: #212121 !important; border: 1px solid #303030 !important; justify-content: center !important;
+    height: 40px !important; padding: 0 16px !important;
+}
+.st-key-compare_modes button:hover, .st-key-run_benchmark button:hover { background-color: #2A2A2A !important; }

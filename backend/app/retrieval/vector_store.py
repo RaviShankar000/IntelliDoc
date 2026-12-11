@@ -8,6 +8,8 @@ import chromadb
 from chromadb.config import Settings as ChromaSettings
 from app.config import settings
 from app.models.schemas import DocumentChunk
+import logging
+logger = logging.getLogger(__name__)
 
 # Serialise all indexing operations so concurrent uploads don't double RAM usage
 _INDEX_LOCK = threading.Lock()
@@ -27,10 +29,10 @@ class LocalEmbedder:
                 from app.retrieval.onnx_models import OnnxSentenceEmbedder
                 self._onnx_model = OnnxSentenceEmbedder(model_name)
                 self._onnx_model.encode(["warmup text"])
-                print(f"[VectorStore] Embeddings: {model_name} via ONNX Runtime (no PyTorch).")
+                logger.info(f"[VectorStore] Embeddings: {model_name} via ONNX Runtime (no PyTorch).")
                 return
             except Exception as e:
-                print(f"[VectorStore] ONNX embedder init warning: {e}. Trying sentence-transformers.")
+                logger.warning(f"[VectorStore] ONNX embedder init warning: {e}. Trying sentence-transformers.")
         try:
             import torch
             from sentence_transformers import SentenceTransformer
@@ -41,7 +43,7 @@ class LocalEmbedder:
             with torch.no_grad():
                 self._st_model.encode(["warmup text"], show_progress_bar=False, convert_to_numpy=True)
         except Exception as e:
-            print(f"[VectorStore] SentenceTransformer init warning: {e}. Using deterministic feature encoder.")
+            logger.warning(f"[VectorStore] SentenceTransformer init warning: {e}. Using deterministic feature encoder.")
 
     def embed_texts(self, texts: List[str], batch_size: int = 32) -> List[List[float]]:
         if not texts:
@@ -77,16 +79,35 @@ class LocalEmbedder:
         return self.embed_texts([query])[0]
 
 class VectorStore:
-    def __init__(self):
-        self.persist_dir = settings.CHROMA_PERSIST_DIR
-        self.persist_dir.mkdir(parents=True, exist_ok=True)
-        
-        self.client = chromadb.PersistentClient(path=str(self.persist_dir))
+    """ChromaDB collection + embedder.
+
+    By default it opens the persistent collection used by the API. The Streamlit
+    app passes its own `client`, a per-session `collection_name` and one shared
+    `embedder`, so every browser session gets a private index while the model is
+    loaded only once.
+    """
+
+    DEFAULT_COLLECTION = "intellidoc_chunks"
+
+    def __init__(self, client=None, collection_name: str = "intellidoc_chunks", embedder: "LocalEmbedder" = None):
+        self.collection_name = collection_name
+        if client is None:
+            self.persist_dir = settings.CHROMA_PERSIST_DIR
+            self.persist_dir.mkdir(parents=True, exist_ok=True)
+            client = chromadb.PersistentClient(path=str(self.persist_dir))
+        self.client = client
         self.collection = self.client.get_or_create_collection(
-            name="intellidoc_chunks",
+            name=self.collection_name,
             metadata={"hnsw:space": "cosine"}
         )
-        self.embedder = LocalEmbedder(model_name=settings.EMBEDDING_MODEL)
+        self.embedder = embedder or LocalEmbedder(model_name=settings.EMBEDDING_MODEL)
+
+    def drop(self):
+        """Delete this store's collection (used when a Streamlit session expires)."""
+        try:
+            self.client.delete_collection(self.collection_name)
+        except Exception:
+            pass
 
     def add_chunks(self, chunks: List[DocumentChunk]):
         """Batch-embed and upsert chunks into ChromaDB. Thread-safe via module-level lock."""
@@ -198,7 +219,7 @@ class VectorStore:
         try:
             metas = self.collection.get(include=["metadatas"]).get("metadatas") or []
         except Exception as e:
-            print(f"[VectorStore] Prune scan failed: {e}")
+            logger.warning(f"[VectorStore] Prune scan failed: {e}")
             return []
         stale = sorted({m.get("document_id") for m in metas if m and m.get("document_id") not in keep})
         if stale:
@@ -206,7 +227,7 @@ class VectorStore:
                 try:
                     self.collection.delete(where={"document_id": {"$in": stale}})
                 except Exception as e:
-                    print(f"[VectorStore] Prune delete failed: {e}")
+                    logger.warning(f"[VectorStore] Prune delete failed: {e}")
                     return []
         return stale
 
@@ -214,14 +235,14 @@ class VectorStore:
         try:
             self.collection.delete(where={"document_id": document_id})
         except Exception as e:
-            print(f"[VectorStore] Delete warning for document {document_id}: {e}")
+            logger.warning(f"[VectorStore] Delete warning for document {document_id}: {e}")
 
     def clear_all(self):
         try:
-            self.client.delete_collection("intellidoc_chunks")
+            self.client.delete_collection(self.collection_name)
             self.collection = self.client.create_collection(
-                name="intellidoc_chunks",
+                name=self.collection_name,
                 metadata={"hnsw:space": "cosine"}
             )
         except Exception as e:
-            print(f"[VectorStore] Clear collection error: {e}")
+            logger.warning(f"[VectorStore] Clear collection error: {e}")

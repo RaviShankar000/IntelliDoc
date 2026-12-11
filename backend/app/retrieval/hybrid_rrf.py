@@ -6,6 +6,10 @@ def _normalize_text(text: str) -> str:
     """Normalize text for duplicate content detection."""
     return re.sub(r'\s+', ' ', (text or '').strip().lower())
 
+class DocumentScopeError(RuntimeError):
+    """A retrieval result came from a document the request is not allowed to see."""
+
+
 def reciprocal_rank_fusion(
     vector_results: List[DocumentChunk],
     bm25_results: List[DocumentChunk],
@@ -20,10 +24,13 @@ def reciprocal_rank_fusion(
     RRF_Score(doc) = 1/(k + rank_vector) + 1/(k + rank_bm25)
     """
     if requested_document_ids:
-        for c in vector_results:
-            assert c.document_id in requested_document_ids, f"RRF Vector candidate {c.chunk_id} belongs to unrequested document: {c.document_id}"
-        for c in bm25_results:
-            assert c.document_id in requested_document_ids, f"RRF BM25 candidate {c.chunk_id} belongs to unrequested document: {c.document_id}"
+        # Document isolation check. Explicit (not `assert`) so it can't be disabled with python -O.
+        for source, results in (("vector", vector_results), ("BM25", bm25_results)):
+            for c in results:
+                if c.document_id not in requested_document_ids:
+                    raise DocumentScopeError(
+                        f"{source} candidate {c.chunk_id} belongs to unrequested document {c.document_id}"
+                    )
 
     rrf_map: Dict[str, float] = {}
     chunk_map: Dict[str, DocumentChunk] = {}
@@ -74,6 +81,7 @@ def reciprocal_rank_fusion(
             break
 
     if requested_document_ids:
-        assert all(ch.document_id in requested_document_ids for ch in fused_chunks), "RRF Fused pool contains unrequested documents"
+        if not all(ch.document_id in requested_document_ids for ch in fused_chunks):
+            raise DocumentScopeError("Fused pool contains unrequested documents")
 
     return fused_chunks

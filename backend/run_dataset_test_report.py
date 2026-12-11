@@ -32,7 +32,7 @@ from app.rag import RAGPipeline
 from app.agents import AgenticRAGGraph
 from app.retrieval import BM25SearchEngine, VectorStore
 from app.evaluation import BENCHMARK_CASES, score_response, summarize
-from app.llm.openrouter_client import FALLBACK_PROVIDER
+from app.llm.llm_client import FALLBACK_PROVIDER
 
 DATASET_PATH = BASE_DIR.parent / "data" / "datasets" / "university_faq.csv"
 REPORT_PATH = BASE_DIR.parent / "TEST_REPORT.md"

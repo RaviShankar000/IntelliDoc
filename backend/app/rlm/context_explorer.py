@@ -8,7 +8,7 @@ from app.models.schemas import (
     DocumentChunk,
     RetrievalTraceStep
 )
-from app.llm import OpenRouterLLMClient
+from app.llm import LLMClient
 from app.retrieval.bm25_search import tokenize
 
 
@@ -27,7 +27,7 @@ class RLMContextExplorer:
     the tool calls itself.
     """
     def __init__(self):
-        self.llm_client = OpenRouterLLMClient()
+        self.llm_client = LLMClient()
         self.max_tool_calls = 5
 
     def run_rlm_exploration(

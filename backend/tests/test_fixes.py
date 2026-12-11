@@ -13,7 +13,7 @@ from app.config import settings
 from app.models.schemas import ChatRequest, DocumentChunk, RetrievalMode
 from app.api import routes_documents as rd
 from app.api.routes_chat import handle_chat_request
-from app.llm import OpenRouterLLMClient
+from app.llm import LLMClient
 from app.retrieval import BM25SearchEngine, VectorStore
 
 client = TestClient(app)
@@ -224,7 +224,7 @@ def test_citation_ids_match_prompt_source_numbers_after_dedup(monkeypatch):
     monkeypatch.setattr(httpx.Client, "post", fake_post)
     mk = lambda cid, page, text: DocumentChunk(chunk_id=cid, document_id="d", document_name="r.pdf", page_number=page, text=text, char_count=len(text))
     chunks = [mk("a", 1, "Alpha fact."), mk("a2", 1, "Alpha fact."), mk("b", 2, "Beta fact.")]
-    _, cits = OpenRouterLLMClient().generate_answer("q", chunks, llm_provider="groq")
+    _, cits = LLMClient().generate_answer("q", chunks, llm_provider="groq")
     assert [c.citation_id for c in cits] == [1, 2]
     assert cits[1].page_number == 2
     assert "[2] r.pdf — Page 2" in captured["prompt"]
@@ -232,7 +232,7 @@ def test_citation_ids_match_prompt_source_numbers_after_dedup(monkeypatch):
 
 
 def test_last_used_provider_is_per_thread():
-    llm = OpenRouterLLMClient()
+    llm = LLMClient()
     results = {}
 
     def worker(name, delay):
@@ -291,7 +291,7 @@ def test_agentic_replan_adds_new_variants_and_stops_when_exhausted():
 def test_llm_retries_rate_limit_then_succeeds(monkeypatch):
     from unittest.mock import MagicMock
     import httpx
-    import app.llm.openrouter_client as oc
+    import app.llm.llm_client as oc
 
     monkeypatch.setattr(settings, "GROQ_API_KEY", "k")
     monkeypatch.setattr(oc.time, "sleep", lambda s: None)
@@ -307,7 +307,7 @@ def test_llm_retries_rate_limit_then_succeeds(monkeypatch):
 
     monkeypatch.setattr(httpx.Client, "post", fake_post)
     chunk = DocumentChunk(chunk_id="c", document_id="d", document_name="x.csv", page_number=1, text="fact", char_count=4)
-    llm = OpenRouterLLMClient()
+    llm = LLMClient()
     ans, _ = llm.generate_answer("q", [chunk], llm_provider="groq")
     assert ans == "Answer from Groq [1]."
     assert len(calls) == 3
@@ -338,9 +338,9 @@ def test_scoped_gate_keeps_low_ce_chunk_that_contains_query_keyword():
 
 
 def test_llm_badge_reports_skipped_when_no_llm_call_is_made():
-    from app.llm.openrouter_client import OpenRouterLLMClient, SKIPPED_LLM_MODEL
+    from app.llm.llm_client import LLMClient, SKIPPED_LLM_MODEL
 
-    client = OpenRouterLLMClient()
+    client = LLMClient()
     client.reset_usage()
     assert client.last_used_provider is None
     assert client.last_used_model == SKIPPED_LLM_MODEL
@@ -495,7 +495,7 @@ class _FakeResp:
 
 def _fake_groq(monkeypatch, responses_by_model, calls, sleeps):
     import httpx
-    from app.llm import openrouter_client as oc
+    from app.llm import llm_client as oc
 
     class FakeClient:
         def __init__(self, *a, **k): pass
@@ -511,7 +511,7 @@ def _fake_groq(monkeypatch, responses_by_model, calls, sleeps):
     monkeypatch.setattr(oc.settings, "GROQ_API_KEY", "test-key")
     monkeypatch.setattr(oc.settings, "GROQ_MODEL", "openai/gpt-oss-120b")
     monkeypatch.setattr(oc.settings, "GROQ_FALLBACK_MODEL", "openai/gpt-oss-20b")
-    return oc.OpenRouterLLMClient()
+    return oc.LLMClient()
 
 
 def test_groq_switches_to_backup_model_immediately_on_daily_limit(monkeypatch):

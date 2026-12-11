@@ -17,6 +17,8 @@ from app.agents import AgenticRAGGraph
 from app.pageindex import StructureAwareRetriever
 from app.rlm import RLMContextExplorer
 from app.ingestion import parse_pdf
+import logging
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/chat", tags=["Chat"])
 
@@ -28,7 +30,7 @@ rlm_explorer = RLMContextExplorer()
 
 def _debug(msg: str) -> None:
     if settings.DEBUG_MODE:
-        print(msg)
+        logger.info(msg)
 
 def normalize_name(name: str) -> str:
     name_clean = name.lower()

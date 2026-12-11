@@ -75,21 +75,35 @@ class AnswerVerifier:
                 "reason": "No document chunks were available to ground the generated response."
             }
 
-        # Combine text from all retrieved chunks (plus query terms echoed by the LLM)
-        corpus_text = " ".join([c.text or c.compressed_text for c in retrieved_chunks]).lower()
-        corpus_with_query = f"{corpus_text} {(query or '').lower()}"
-        corpus_with_query = re.sub(r'(\d+)\s+%', r'\1%', corpus_with_query)
+        # 1) Citations must point at sources that were actually given to the LLM.
+        cited_ids = {int(n) for n in re.findall(r"[\[【]\s*(\d+)", answer or "")}
+        valid_ids = {c.citation_id for c in citations} if citations else set(range(1, len(retrieved_chunks) + 1))
+        invalid = sorted(cited_ids - valid_ids)
+        if invalid:
+            return {
+                "status": "Rejected (Invalid Citation)",
+                "grounded": False,
+                "score": 0.0,
+                "unsupported_elements": [f"[{n}]" for n in invalid],
+                "reason": f"Answer cites source(s) {invalid} that were not retrieved.",
+            }
+        # 2) A factual answer has to cite at least one source.
+        if not cited_ids:
+            return {
+                "status": "Rejected (No Citation)",
+                "grounded": False,
+                "score": 0.0,
+                "reason": "Answer does not cite any retrieved source.",
+            }
 
-        # Strip bracketed citation tags e.g. [1], 【1】 and Page/Row labels before checking numeric facts
-        answer_without_citations = re.sub(r'[【\[]\d+[】\]]', '', answer)
-        answer_without_citations = re.sub(r'\b(?:Page|Row)\s+\d+\b', '', answer_without_citations, flags=re.IGNORECASE)
-        answer_without_citations = re.sub(r'(\d+)\s+%', r'\1%', answer_without_citations)
-
-        # Extract numeric facts and key entities from answer
-        numbers_in_answer = set(re.findall(r'\b\d+(?:\.\d+)?%?\b', answer_without_citations))
-        numbers_in_corpus = set(re.findall(r'\b\d+(?:\.\d+)?%?\b', corpus_with_query))
-
-        unsupported_numbers = [n for n in numbers_in_answer if n not in numbers_in_corpus]
+        # 3) Every number in the answer should appear in the cited evidence (or the question).
+        #    Numbers are compared whole: "$6,200" -> "6200", "75 %" -> "75%".
+        corpus_text = " ".join([c.text or c.compressed_text or "" for c in retrieved_chunks])
+        answer_body = re.sub(r"[\[【][^\]】]*[\]】]", " ", answer or "")  # drop citation markers
+        answer_body = re.sub(r"\b(?:Page|Row)\s+\d+\b", " ", answer_body, flags=re.IGNORECASE)
+        numbers_in_answer = _numbers(answer_body)
+        numbers_in_corpus = _numbers(f"{corpus_text} {query or ''}")
+        unsupported_numbers = sorted(numbers_in_answer - numbers_in_corpus)
 
         if unsupported_numbers:
             return {
@@ -97,7 +111,8 @@ class AnswerVerifier:
                 "grounded": True,
                 "score": 0.75,
                 "unsupported_elements": unsupported_numbers,
-                "reason": f"Answer contains numbers {unsupported_numbers} that were not directly matched in snippets."
+                "reason": f"Answer contains numbers {unsupported_numbers} that are not in the retrieved evidence "
+                          "(for example a calculated total).",
             }
 
         return {
@@ -105,5 +120,21 @@ class AnswerVerifier:
             "grounded": True,
             "score": 1.0,
             "unsupported_elements": [],
-            "reason": "All generated claims and numeric facts directly map to retrieved document evidence."
+            "reason": "Citations point at retrieved sources and every number appears in them.",
         }
+
+
+_NUMBER_RE = re.compile(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?")
+
+
+def _numbers(text: str) -> set:
+    """Whole numbers in text, normalised: '6,200' -> '6200', '75 %' -> '75%', '3.40' -> '3.4'."""
+    out = set()
+    for m in _NUMBER_RE.finditer(text or ""):
+        raw = m.group(0).replace(",", "")
+        if "." in raw:
+            raw = raw.rstrip("0").rstrip(".")
+        tail = text[m.end():m.end() + 2].lstrip()
+        out.add(raw + ("%" if tail.startswith("%") else ""))
+        out.add(raw)
+    return out

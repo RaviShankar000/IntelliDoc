@@ -13,5 +13,4 @@ streamlit==1.50.0              # custom CSS targets this version's markup
 python-dotenv>=1.0.0
 httpx>=0.24.0,<1.0              # 0.28.1
 numpy>=1.24.0,<3.0              # 2.0.2
-psutil>=5.9.0                   # used by benchmark_intellidoc.py
 pytest>=7.4.0

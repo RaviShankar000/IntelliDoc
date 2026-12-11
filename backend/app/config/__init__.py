@@ -1,3 +1,3 @@
-from app.config.settings import settings
+from app.config.settings import settings, configure_logging
 
-__all__ = ["settings"]
+__all__ = ["settings", "configure_logging"]

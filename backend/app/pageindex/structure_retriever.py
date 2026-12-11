@@ -11,11 +11,11 @@ from app.models.schemas import (
     RetrievalTraceStep
 )
 from app.ingestion.pdf_parser import ParsedDocument
-from app.llm import OpenRouterLLMClient
+from app.llm import LLMClient
 
 class StructureAwareRetriever:
     def __init__(self):
-        self.llm_client = OpenRouterLLMClient()
+        self.llm_client = LLMClient()
 
     def build_hierarchy(self, parsed_doc: ParsedDocument, document_id: str) -> DocumentHierarchy:
         """

@@ -5,6 +5,8 @@ from pathlib import Path
 from typing import Optional, List, Iterable, Dict, Set
 from app.config import settings
 from app.models.schemas import DocumentMetadata
+import logging
+logger = logging.getLogger(__name__)
 
 def parse_iso_datetime(dt_str: Optional[str]) -> Optional[datetime.datetime]:
     """Parses an ISO format datetime string into a UTC-aware datetime object."""
@@ -57,7 +59,7 @@ class DocumentCleanupManager:
                 save_sidecar(meta)  # keep TTL across restarts
                 updated_docs.append(doc_id)
                 if settings.DEBUG_MODE:
-                    print(f"[DocumentUsage] Updated last_used_at for document_id={doc_id} to {now_iso}")
+                    logger.info(f"[DocumentUsage] Updated last_used_at for document_id={doc_id} to {now_iso}")
 
         return updated_docs
 
@@ -111,23 +113,23 @@ class DocumentCleanupManager:
             try:
                 _rebuild_bm25_index()
             except Exception as e:
-                print(f"[DocumentCleanup] Warning reindexing BM25: {e}")
+                logger.warning(f"[DocumentCleanup] Warning reindexing BM25: {e}")
 
         # 2. Remove associated ChromaDB vector chunks
         try:
             vector_store.delete_document(doc_id)
         except Exception as e:
-            print(f"[DocumentCleanup] Warning deleting vector chunks for {doc_id}: {e}")
+            logger.warning(f"[DocumentCleanup] Warning deleting vector chunks for {doc_id}: {e}")
 
         # 3. Remove physical uploaded file and its metadata record
         if meta.file_path and Path(meta.file_path).exists():
             try:
                 os.remove(meta.file_path)
             except Exception as e:
-                print(f"[DocumentCleanup] Warning deleting file {meta.file_path}: {e}")
+                logger.warning(f"[DocumentCleanup] Warning deleting file {meta.file_path}: {e}")
         delete_sidecar(doc_id)
 
-        print(f"[DocumentCleanup] Removed: document_id={doc_id}")
+        logger.info(f"[DocumentCleanup] Removed: document_id={doc_id}")
         return True
 
     def check_and_cleanup_expired(
@@ -144,7 +146,7 @@ class DocumentCleanupManager:
         ttl = ttl_seconds if ttl_seconds is not None else settings.DOCUMENT_TTL_SECONDS
 
         if settings.DEBUG_MODE:
-            print(f"[DocumentCleanup] Checking expired documents (active_count={len(DOCUMENT_REGISTRY)}, ttl={ttl}s)")
+            logger.info(f"[DocumentCleanup] Checking expired documents (active_count={len(DOCUMENT_REGISTRY)}, ttl={ttl}s)")
 
         expired_ids: List[str] = []
         for doc_id, meta in list(DOCUMENT_REGISTRY.items()):
@@ -156,7 +158,7 @@ class DocumentCleanupManager:
             # Re-check concurrency guard: check latest status in registry before deletion
             meta = DOCUMENT_REGISTRY.get(doc_id)
             if meta and self.is_document_expired(meta, now=current_time, ttl_seconds=ttl):
-                print(f"[DocumentCleanup] Expired: document_id={doc_id}, filename={meta.original_name}")
+                logger.info(f"[DocumentCleanup] Expired: document_id={doc_id}, filename={meta.original_name}")
                 if self.delete_document_by_id(doc_id):
                     deleted_ids.append(doc_id)
 
@@ -164,7 +166,7 @@ class DocumentCleanupManager:
 
     async def _worker_loop(self):
         """Background asynchronous cleanup loop."""
-        print(f"[DocumentCleanup] Cleanup worker started (interval={settings.DOCUMENT_CLEANUP_INTERVAL_SECONDS}s, ttl={settings.DOCUMENT_TTL_SECONDS}s)")
+        logger.info(f"[DocumentCleanup] Cleanup worker started (interval={settings.DOCUMENT_CLEANUP_INTERVAL_SECONDS}s, ttl={settings.DOCUMENT_TTL_SECONDS}s)")
         while self._is_running:
             try:
                 await asyncio.sleep(settings.DOCUMENT_CLEANUP_INTERVAL_SECONDS)
@@ -175,7 +177,7 @@ class DocumentCleanupManager:
             except asyncio.CancelledError:
                 break
             except Exception as e:
-                print(f"[DocumentCleanup] Worker cycle exception: {e}")
+                logger.warning(f"[DocumentCleanup] Worker cycle exception: {e}")
 
     def start_worker(self):
         """Starts the periodic background cleanup worker task."""
@@ -193,6 +195,6 @@ class DocumentCleanupManager:
         if self._worker_task and not self._worker_task.done():
             self._worker_task.cancel()
             self._worker_task = None
-        print("[DocumentCleanup] Cleanup worker stopped.")
+        logger.info("[DocumentCleanup] Cleanup worker stopped.")
 
 cleanup_manager = DocumentCleanupManager()

@@ -13,13 +13,15 @@ from app.reranking import get_shared_reranker
 from app.rag.query_transformer import QueryTransformer
 from app.rag.answer_verifier import AnswerVerifier
 from app.rag.relevance_gate import select_relevant_evidence, insufficient_answer, is_refusal_only
-from app.llm import OpenRouterLLMClient
-from app.llm.openrouter_client import FALLBACK_PROVIDER, FALLBACK_STATUS
+from app.llm import LLMClient
+from app.llm.llm_client import FALLBACK_PROVIDER, FALLBACK_STATUS
 from app.config import settings
+import logging
+logger = logging.getLogger(__name__)
 
 def _debug(msg: str) -> None:
     if settings.DEBUG_MODE:
-        print(msg)
+        logger.info(msg)
 
 def _deduplicate_chunks(chunks: List[DocumentChunk]) -> List[DocumentChunk]:
     """
@@ -56,7 +58,7 @@ class RAGPipeline:
         self.reranker = get_shared_reranker()
         self.compressor = ContextCompressor()
         self.verifier = AnswerVerifier()
-        self.llm_client = OpenRouterLLMClient()
+        self.llm_client = LLMClient()
 
     def _with_spelling_fixed(self, request: ChatRequest) -> ChatRequest:
         fixed = self.bm25_engine.correct_spelling(request.query)
@@ -83,9 +85,9 @@ class RAGPipeline:
         )
         vector_chunks = _deduplicate_chunks(vector_chunks)
         if settings.DEBUG_MODE:
-            print(f"[VECTOR SEARCH] query={request.query!r} candidates={len(vector_chunks)}")
+            logger.info(f"[VECTOR SEARCH] query={request.query!r} candidates={len(vector_chunks)}")
             for c in vector_chunks[:5]:
-                print(f"  cosine_sim={c.vector_score} {c.document_name} p{c.page_number}")
+                logger.info(f"  cosine_sim={c.vector_score} {c.document_name} p{c.page_number}")
         trace_steps.append(RetrievalTraceStep(
             step_number=1,
             title="Vector Search (Basic RAG)",
@@ -247,9 +249,9 @@ class RAGPipeline:
             top_k=top_k_rerank
         )
         if settings.DEBUG_MODE:
-            print(f"[RERANK] fused={len(fused_chunks)} reranked={len(reranked_chunks)}")
+            logger.info(f"[RERANK] fused={len(fused_chunks)} reranked={len(reranked_chunks)}")
             for c in reranked_chunks[:5]:
-                print(
+                logger.info(
                     f"  rerank={c.rerank_score} cosine={c.vector_score} "
                     f"{c.document_name} p{c.page_number}"
                 )

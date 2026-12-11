@@ -1,12 +1,12 @@
-from app.llm.openrouter_client import (
-    OpenRouterLLMClient,
+from app.llm.llm_client import (
+    LLMClient,
     MultiProviderLLMClient,
     AVAILABLE_LLM_OPTIONS,
     EXACT_REFUSAL_MESSAGE,
 )
 
 __all__ = [
-    "OpenRouterLLMClient",
+    "LLMClient",
     "MultiProviderLLMClient",
     "AVAILABLE_LLM_OPTIONS",
     "EXACT_REFUSAL_MESSAGE",

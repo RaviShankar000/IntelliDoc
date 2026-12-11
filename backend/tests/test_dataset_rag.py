@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from app.config import settings
 from app.ingestion import parse_dataset, load_dataset_dataframe
-from app.llm import OpenRouterLLMClient, EXACT_REFUSAL_MESSAGE
+from app.llm import LLMClient, EXACT_REFUSAL_MESSAGE
 from app.main import app
 from app.models.schemas import ChatRequest, DocumentChunk, RetrievalMode
 from app.rag import RAGPipeline
@@ -134,7 +134,7 @@ def test_groq_and_ollama_provider_routing_with_history(monkeypatch):
     import httpx
     monkeypatch.setattr(httpx.Client, "post", fake_post)
 
-    client = OpenRouterLLMClient()
+    client = LLMClient()
     chunk = DocumentChunk(
         chunk_id="c1",
         document_id="d1",
@@ -222,7 +222,7 @@ def test_resume_pdf_projects_query_strips_filename_and_grounds(tmp_path):
         assert "IntelliDoc" in res.answer
         assert "MiniLLaMA" in res.answer
         # Offline test run (no LLM): the extractive fallback is labelled as unverified.
-        from app.llm.openrouter_client import FALLBACK_PROVIDER, FALLBACK_STATUS
+        from app.llm.llm_client import FALLBACK_PROVIDER, FALLBACK_STATUS
         expected = FALLBACK_STATUS if res.technical_details.llm_provider == FALLBACK_PROVIDER else "Fully Supported"
         assert res.grounding_status == expected
     finally:

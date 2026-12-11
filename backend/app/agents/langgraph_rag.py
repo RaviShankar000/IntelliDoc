@@ -16,8 +16,8 @@ from app.retrieval.bm25_search import tokenize
 from app.config import settings
 from app.rag.answer_verifier import AnswerVerifier
 from app.rag.relevance_gate import select_relevant_evidence, CE_ABSOLUTE_ACCEPT
-from app.llm import OpenRouterLLMClient, EXACT_REFUSAL_MESSAGE
-from app.llm.openrouter_client import FALLBACK_PROVIDER, FALLBACK_STATUS
+from app.llm import LLMClient, EXACT_REFUSAL_MESSAGE
+from app.llm.llm_client import FALLBACK_PROVIDER, FALLBACK_STATUS
 
 # Define LangGraph Agent State
 class AgentState(TypedDict):
@@ -51,7 +51,7 @@ class AgenticRAGGraph:
         self.reranker = get_shared_reranker()
         self.compressor = ContextCompressor()
         self.verifier = AnswerVerifier()
-        self.llm_client = OpenRouterLLMClient()
+        self.llm_client = LLMClient()
 
     def run(self, request: ChatRequest) -> ChatResponse:
         """
@@ -295,7 +295,7 @@ class AgenticRAGGraph:
         ans, citations = self.llm_client.generate_answer(
             query=state["user_query"],
             context_chunks=state["compressed_context"],
-            # Same grounding prompt as the other modes (openrouter_client.generate_answer).
+            # Same grounding prompt as the other modes (llm_client.generate_answer).
             llm_provider=state.get("llm_provider"),
             llm_model=state.get("llm_model"),
             chat_history=state.get("chat_history"),
@@ -318,7 +318,7 @@ class AgenticRAGGraph:
             citations=state["citations"],
             requested_document_ids=state["document_ids"]
         )
-        if not ver["grounded"] and "Contaminated" in ver["status"]:
+        if not ver["grounded"] and ("Contaminated" in ver["status"] or "Rejected" in ver["status"]):
             state["answer"] = EXACT_REFUSAL_MESSAGE
             state["citations"] = []
             state["compressed_context"] = []

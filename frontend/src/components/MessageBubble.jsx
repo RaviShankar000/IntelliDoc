@@ -29,7 +29,9 @@ export default function MessageBubble({ message, isLastUser, userRef }) {
   const isGrounded = !groundingStatus.toLowerCase().includes('insufficient') &&
                      !groundingStatus.toLowerCase().includes('unverified') &&
                      !groundingStatus.toLowerCase().includes('hallucinated') &&
-                     !groundingStatus.toLowerCase().includes('contaminated');
+                     !groundingStatus.toLowerCase().includes('contaminated') &&
+                     !groundingStatus.toLowerCase().includes('partially') &&
+                     !groundingStatus.toLowerCase().includes('rejected');
 
   return (
     <div className="flex justify-start mb-6">

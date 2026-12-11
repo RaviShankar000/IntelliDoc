@@ -5,6 +5,8 @@ import httpx
 from typing import List, Tuple, Dict, Any, Optional
 from app.config import settings
 from app.models.schemas import DocumentChunk, Citation
+import logging
+logger = logging.getLogger(__name__)
 
 EXACT_REFUSAL_MESSAGE = "I could not find this information in the provided dataset."
 FALLBACK_PROVIDER = "local-grounded-fallback"
@@ -59,7 +61,7 @@ AVAILABLE_LLM_OPTIONS: List[Dict[str, str]] = [
 SKIPPED_LLM_MODEL = "(skipped: no relevant evidence)"
 
 
-class OpenRouterLLMClient:
+class LLMClient:
     """
     Multi-provider grounded LLM client supporting Groq, Ollama, Hugging Face Inference,
     OpenRouter, and an offline deterministic grounded fallback.
@@ -237,7 +239,7 @@ class OpenRouterLLMClient:
                     return ans, citations
                 if has_backup:
                     # Groq limits each model separately, so the smaller model usually still has quota.
-                    print(f"[Groq] {model_name} unavailable ({self.last_error}); trying backup {backup}")
+                    logger.warning(f"[Groq] {model_name} unavailable ({self.last_error}); trying backup {backup}")
                     ans = self._call_openai_compatible(
                         base_url=settings.GROQ_BASE_URL,
                         api_key=settings.GROQ_API_KEY,
@@ -335,15 +337,15 @@ class OpenRouterLLMClient:
                         return data["choices"][0]["message"]["content"].strip()
                     err = f"{provider_label} API HTTP {resp.status_code}: {resp.text[:200]}"
                     self.last_error = err
-                    print(f"[{provider_label}] {err}")
+                    logger.info(f"[{provider_label}] {err}")
                     if resp.status_code not in RETRYABLE_STATUS or attempt == max_retries or _is_daily_limit(resp):
                         break
                     wait = _retry_delay(resp, attempt)
-                    print(f"[{provider_label}] retrying in {wait:.1f}s (attempt {attempt + 2}/{max_retries + 1})")
+                    logger.info(f"[{provider_label}] retrying in {wait:.1f}s (attempt {attempt + 2}/{max_retries + 1})")
                     time.sleep(wait)
         except Exception as e:
             self.last_error = f"{provider_label} request failed: {e}"
-            print(f"[{provider_label}] Request exception: {e}")
+            logger.warning(f"[{provider_label}] Request exception: {e}")
         return None
 
     def _call_huggingface_local(self, model: str, messages: List[Dict[str, str]]) -> Optional[str]:
@@ -371,7 +373,7 @@ class OpenRouterLLMClient:
                     return text.strip()
         except Exception as e:
             self.last_error = f"Local Hugging Face error: {e}"
-            print(f"[HuggingFaceLocal] Exception: {e}")
+            logger.warning(f"[HuggingFaceLocal] Exception: {e}")
         return None
 
     def _call_ollama(self, model: str, messages: List[Dict[str, str]]) -> Optional[str]:
@@ -390,9 +392,9 @@ class OpenRouterLLMClient:
                     msg = data.get("message", {})
                     if msg.get("content"):
                         return msg["content"].strip()
-                print(f"[Ollama] API error HTTP {resp.status_code}: {resp.text}")
+                logger.warning(f"[Ollama] API error HTTP {resp.status_code}: {resp.text}")
         except Exception as e:
-            print(f"[Ollama] Request exception: {e}")
+            logger.warning(f"[Ollama] Request exception: {e}")
         return None
 
     def _fallback_grounded_synthesis(
@@ -453,4 +455,4 @@ class OpenRouterLLMClient:
         return "Based on the retrieved evidence:\n\n" + "\n\n".join(parts)
 
 
-MultiProviderLLMClient = OpenRouterLLMClient
+MultiProviderLLMClient = LLMClient  # backwards-compatible alias

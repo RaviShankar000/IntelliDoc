@@ -7,7 +7,7 @@ the same hallucination safeguards and LLM options.
 """
 import time
 from typing import List, Optional
-from app.llm.openrouter_client import FALLBACK_PROVIDER, FALLBACK_STATUS
+from app.llm.llm_client import FALLBACK_PROVIDER, FALLBACK_STATUS
 from app.models.schemas import (
     ChatRequest,
     ChatResponse,

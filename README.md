@@ -41,7 +41,7 @@ Checklist against the brief:
 | Embeddings with Sentence Transformers | ✅ | `all-MiniLM-L6-v2`, `backend/app/retrieval/vector_store.py` |
 | Vector index in FAISS/ChromaDB | ✅ | ChromaDB (cosine similarity) |
 | Retrieve top-k records per question | ✅ | top-k is adjustable in the UI (default 5) |
-| Send only retrieved context + question to the LLM | ✅ | `backend/app/llm/openrouter_client.py` |
+| Send only retrieved context + question to the LLM | ✅ | `backend/app/llm/llm_client.py` |
 | Prompt the LLM to use only the context and refuse otherwise | ✅ | [section 5](#5-the-grounding-rule-no-answers-from-general-knowledge) |
 | Streamlit chat UI with sources | ✅ | `backend/streamlit_app.py` |
 | Test factual, paraphrased and out-of-dataset questions | ✅ | [TEST_REPORT.md](TEST_REPORT.md) |
@@ -192,7 +192,7 @@ STRICT RULES:
 6. Cite supporting sources inline using bracketed numbers such as [1], [2].
 ```
 
-(from `generate_answer()` in `backend/app/llm/openrouter_client.py`; all three modes use this same prompt)
+(from `generate_answer()` in `backend/app/llm/llm_client.py`; all three modes use this same prompt)
 
 The user message is just the question followed by the numbered rows:
 
@@ -211,7 +211,12 @@ Model settings: **temperature 0.1** (so answers stick closely to the context and
 While testing I noticed the prompt alone isn't always enough. If you ask "Who won the 2022 World Cup?", vector search still returns the five "closest" FAQ rows (they're just not related), and a big LLM is sometimes tempted to answer anyway. So I added two checks around the LLM:
 
 1. **Before the LLM: a relevance check** (`backend/app/rag/relevance_gate.py`). The cross-encoder scores every retrieved row against the question. Rows that score too low are dropped. As a reference point I also score a deliberately unrelated "control" sentence (about baking bread and bicycle repair). A row has to beat it clearly to count as relevant. If **no** row passes, the app returns the refusal message straight away and **doesn't call the LLM at all**. That's why out-of-dataset questions are answered in ~200 ms.
-2. **After the LLM: an answer check** (`backend/app/rag/answer_verifier.py`). It checks that the cited rows really were retrieved (and belong to the selected file), and that the numbers in the answer appear in those rows. A number that doesn't match is flagged as "Partially Supported"; an answer with no supporting rows is replaced with the refusal message.
+2. **After the LLM: an answer check** (`backend/app/rag/answer_verifier.py`):
+   - every citation like `[2]` must point at a row that was actually sent to the LLM, otherwise the answer is **rejected** and replaced with the refusal;
+   - a factual answer must cite at least one row, otherwise it's **rejected**;
+   - every number in the answer must appear in the retrieved rows (compared as whole numbers, so "$6,200" is 6200). If one doesn't, for example a total the model calculated, the answer is shown with an amber **Partially Supported (Numeric Discrepancy)** badge instead of a green one.
+
+   What it can't catch: a made-up claim with no numbers in it ("tuition includes a free laptop [1]") still passes, because checking that would need a second model to judge the sentence. The prompt and the relevance check are what prevent those.
 
 Every answer in the UI is labelled **Grounded Answer** (with citations) or **Insufficient Evidence**.
 
@@ -308,9 +313,27 @@ python run_dataset_test_report.py              # Hybrid mode, writes ../TEST_REP
 python run_dataset_test_report.py --all-modes  # also Basic and Agentic
 ```
 
+### Retrieval quality
+
+The 21-question report is too easy to compare search methods (every method finds the right row), so I wrote 29 harder questions that avoid the dataset's wording ("How expensive is a year of the engineering degree?", "I was in hospital during my final, what now?") and measured retrieval alone, no LLM ([RETRIEVAL_REPORT.md](RETRIEVAL_REPORT.md)):
+
+| Method | Recall@1 | Recall@5 | MRR |
+|---|---:|---:|---:|
+| Vector only | 0.90 | 1.00 | 0.931 |
+| BM25 only | 0.52 | 0.76 | 0.629 |
+| Vector + BM25 (RRF) | 0.69 | 0.83 | 0.764 |
+| Vector + BM25 + reranker (the app) | 0.83 | **1.00** | 0.908 |
+
+That surprised me: on paraphrased questions BM25 adds noise, and fusing it in pushes the right row out of the top 5 for some questions. The cross-encoder reranker is what pulls it back, so the full pipeline gets every right row into the top 5. Plain vector search is still slightly better at putting it first.
+
+```bash
+cd backend
+python run_retrieval_eval.py      # writes ../RETRIEVAL_REPORT.md
+```
+
 ### Automated tests
 
-There are 80 pytest tests covering ingestion and cleaning (including near-duplicates and bad files), retrieval, spelling correction, citations, the refusal behaviour, partial answers, the benchmark scoring and so on. They run offline (no API key needed) against a temporary database:
+There are 93 pytest tests covering ingestion and cleaning (including near-duplicates and bad files), retrieval, spelling correction, citations, the refusal behaviour, partial answers, the answer check against fake citations and numbers, two Streamlit sessions not sharing data, the benchmark scoring and so on. They run offline (no API key needed) against a temporary database:
 
 ```bash
 cd backend
@@ -386,7 +409,9 @@ IntelliDoc/
 │   └── university_faq.json         # same data as JSON
 ├── backend/
 │   ├── streamlit_app.py            # the Streamlit chatbot (UI)
-│   ├── run_dataset_test_report.py  # generates TEST_REPORT.md
+│   ├── run_dataset_test_report.py  # generates TEST_REPORT.md (uses the LLM)
+│   ├── run_retrieval_eval.py       # generates RETRIEVAL_REPORT.md (no LLM)
+│   ├── assets/streamlit_theme.css  # the UI styling
 │   ├── requirements.txt
 │   ├── .env.example
 │   ├── app/
@@ -398,15 +423,16 @@ IntelliDoc/
 │   │   ├── rag/relevance_gate.py         # drops irrelevant rows / refuses early
 │   │   ├── rag/rag_pipeline.py           # Basic and Hybrid RAG pipelines
 │   │   ├── agents/langgraph_rag.py       # Agentic RAG (retry with rewritten query)
-│   │   ├── llm/openrouter_client.py      # steps 6–7: prompt + Groq/Ollama/HF calls
+│   │   ├── llm/llm_client.py             # steps 6–7: prompt + Groq/Ollama/HF calls
 │   │   ├── rag/answer_verifier.py        # checks the answer against the rows
-│   │   └── evaluation/benchmark.py       # 12 labelled test questions + scoring
+│   │   ├── evaluation/benchmark.py       # 21 labelled test questions + scoring
+│   │   └── evaluation/retrieval_benchmark.py  # 29 hard paraphrases for retrieval metrics
 │   └── tests/                            # pytest suite
 ├── screenshots/                     # screenshots of the working chatbot
-└── TEST_REPORT.md                   # test report
+├── TEST_REPORT.md                   # test report (answers)
+└── RETRIEVAL_REPORT.md              # retrieval metrics
 ```
 
-(The file is called `openrouter_client.py` for historical reasons; it handles all providers.)
 
 ---
 
@@ -430,7 +456,9 @@ All the suggested bonus features are in the Streamlit app:
 
 - **The LLM answering out-of-dataset questions anyway.** Even with a strict prompt, it sometimes answered from the loosely related rows it was given. Fixed with the relevance check before the LLM and the answer check after it ([section 5](#5-the-grounding-rule-no-answers-from-general-knowledge)).
 - **Half-answerable questions.** "What is the B.Tech fee and the parking fee?" got a flat refusal, because the prompt said to refuse when the context doesn't answer the question. I added a rule to answer the part that is in the data and say what's missing, and fixed a check that treated any answer containing "not available in the provided dataset" as a refusal and threw away its sources.
-- **Paraphrased questions missing the right row.** Questions like "how much refund if I withdraw 20 days early" don't share many words with the FAQ text. Combining vector search (meaning) with BM25 (exact words) and then reranking fixed the cases I found.
+- **Paraphrased questions missing the right row.** Questions like "how much refund if I withdraw 20 days early" don't share many words with the FAQ text. Reranking fixed the cases I found. When I later measured it properly ([RETRIEVAL_REPORT.md](RETRIEVAL_REPORT.md)), adding BM25 actually *hurt* on paraphrased questions and the reranker is what makes the hybrid pipeline work; see [section 7](#7-testing-and-results).
+- **Every Streamlit visitor shared one index.** An audit with three browser windows showed that one visitor uploading a file changed what everyone else searched, and could even show them that file's contents. The models are now loaded once and shared, but each browser session has its own ChromaDB collection (idle ones are deleted after an hour). There's a test for it now.
+- **An answer check that didn't check much.** The first version let through fake citations like `[7]`, answers with no citations, and wrong amounts like $2,200 (it compared "2" and "200" separately). I rewrote it to validate citation numbers and compare whole numbers, and added tests that feed it fake answers.
 - **Groq rate limits.** The free tier allows a limited number of tokens per minute, so running the full test report sometimes hit HTTP 429. The client now waits and retries as long as Groq asks, and the report marks any answer that didn't come from the LLM.
 - **Follow-up questions.** At first every short question was mixed with words from the previous one, so "When is the add/drop deadline?" after a library question also searched for "library". Now history is only used for real follow-ups ("what about Sunday?", "is it open on holidays?").
 - **Free hosting memory.** The FastAPI version needed ~505 MB with PyTorch, over the 512 MB free limit. I switched the hosted API to run the same two models through ONNX Runtime (~310 MB) and checked the scores still match.
@@ -440,6 +468,8 @@ All the suggested bonus features are in the Streamlit app:
 ## 12. Limitations and what I'd improve
 
 - The dataset is small (35 rows), so the 100% scores mostly show the pipeline works end to end. A bigger, messier dataset would be a better test.
+- On my hard paraphrase set, plain vector search ranks the right row first more often (90%) than the full hybrid pipeline (83%), although the hybrid pipeline has every right row in its top 5. With a dataset this small, vector search plus the reranker would probably be enough; BM25 matters more for exact codes and names.
+- The answer check can't catch a made-up claim that has no numbers in it (see section 5).
 - The relevance thresholds were tuned on this dataset and a few test PDFs. Another domain might need them adjusted.
 - The test report has 21 questions. That's enough to catch the failure types above, but I'd want 50+ before trusting the numbers, ideally written by someone other than me.
 - The false-premise question depends on the model: 120B corrects it, the smaller 20B still refuses it. A safe failure, but worth knowing.

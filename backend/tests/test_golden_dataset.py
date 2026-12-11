@@ -242,7 +242,8 @@ def test_document_scoped_rrf():
     assert len(res) == 1
     
     import pytest
-    with pytest.raises(AssertionError):
+    from app.retrieval.hybrid_rrf import DocumentScopeError
+    with pytest.raises(DocumentScopeError):
         reciprocal_rank_fusion([chunk1, chunk2], [chunk1, chunk2], requested_document_ids=["doc_acme"])
 
 def test_document_scoped_reranking():

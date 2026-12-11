@@ -13,6 +13,8 @@ from app.models.schemas import DocumentMetadata, DocumentChunk, ChunkingStrategy
 from app.ingestion import parse_pdf, DocumentChunker, parse_dataset
 from app.retrieval import VectorStore, BM25SearchEngine
 from app.pageindex import StructureAwareRetriever
+import logging
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/documents", tags=["Documents"])
 
@@ -118,7 +120,7 @@ def save_sidecar(meta: DocumentMetadata) -> None:
         tmp.write_text(json.dumps(data))
         os.replace(tmp, _sidecar_path(meta.id))
     except Exception as e:
-        print(f"[Documents] Could not write metadata for {meta.id}: {e}")
+        logger.info(f"[Documents] Could not write metadata for {meta.id}: {e}")
 
 
 def load_sidecar(doc_id: str) -> Optional[dict]:
@@ -137,7 +139,7 @@ def delete_sidecar(doc_id: str) -> None:
     except FileNotFoundError:
         pass
     except Exception as e:
-        print(f"[Documents] Could not delete metadata for {doc_id}: {e}")
+        logger.info(f"[Documents] Could not delete metadata for {doc_id}: {e}")
 
 
 def sanitize_filename(filename: str) -> str:
@@ -285,14 +287,14 @@ def rehydrate_documents_from_disk():
                 reuse_existing_vectors=True,
             )
         except Exception as e:
-            print(f"[Rehydrate] Warning skipping {file_path}: {e}")
+            logger.warning(f"[Rehydrate] Warning skipping {file_path}: {e}")
 
     total_chunks = _rebuild_bm25_index()
     pruned = vector_store.prune_documents_except(DOCUMENT_REGISTRY.keys())
     if pruned:
-        print(f"[Rehydrate] Pruned vectors of {len(pruned)} documents no longer on disk.")
+        logger.info(f"[Rehydrate] Pruned vectors of {len(pruned)} documents no longer on disk.")
     if total_chunks:
-        print(f"[Rehydrate] Restored {len(DOCUMENT_REGISTRY)} documents ({total_chunks} chunks).")
+        logger.info(f"[Rehydrate] Restored {len(DOCUMENT_REGISTRY)} documents ({total_chunks} chunks).")
 
 
 def load_sample_dataset(force: bool = False) -> DocumentMetadata:
@@ -409,7 +411,7 @@ async def upload_document(
                 require_registered=True,
             )
             gc.collect()
-            print(f"[Upload] {clean_original_name}: indexed {updated.chunk_count} chunks.")
+            logger.info(f"[Upload] {clean_original_name}: indexed {updated.chunk_count} chunks.")
         except Exception as e:
             record_index_error(doc_id, session_id, e)
             with REGISTRY_LOCK:
@@ -420,7 +422,7 @@ async def upload_document(
             if save_path.exists():
                 os.remove(save_path)
             kind = "rejected" if isinstance(e, ValueError) else "failed"
-            print(f"[Upload] {clean_original_name}: {kind} — {e}")
+            logger.info(f"[Upload] {clean_original_name}: {kind} — {e}")
 
     t = threading.Thread(target=_background_index, daemon=True)
     t.start()

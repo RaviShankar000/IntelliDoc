@@ -3,6 +3,8 @@ import re
 import threading
 from typing import List, Optional, Tuple, Any
 from app.models.schemas import DocumentChunk
+import logging
+logger = logging.getLogger(__name__)
 
 STOPWORDS = {
     "what", "is", "the", "a", "an", "of", "in", "on", "at", "to", "for",
@@ -80,7 +82,7 @@ class BM25SearchEngine:
             if tokenized:
                 bm25 = BM25Okapi(tokenized)
         except Exception as e:
-            print(f"[BM25Engine] rank_bm25 import error: {e}. Fallback term overlap active.")
+            logger.warning(f"[BM25Engine] rank_bm25 import error: {e}. Fallback term overlap active.")
         with self._write_lock:
             self._snapshot = (chunks, tokenized, bm25)
 

@@ -88,3 +88,10 @@ settings = Settings()
 # Ensure required directories exist
 settings.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 settings.CHROMA_PERSIST_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def configure_logging() -> None:
+    """INFO by default, DEBUG when DEBUG_MODE=true. Safe to call more than once."""
+    import logging
+    level = logging.DEBUG if settings.DEBUG_MODE else logging.INFO
+    logging.basicConfig(level=level, format="%(asctime)s %(levelname)s %(name)s: %(message)s")

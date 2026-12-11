@@ -22,6 +22,8 @@ them (env vars) against your own documents for a production deployment.
 from typing import List, Optional, Tuple
 from app.models.schemas import DocumentChunk
 from app.config import settings
+import logging
+logger = logging.getLogger(__name__)
 
 _CONTROL_TEXT = (
     "This unrelated control passage discusses baking sourdough bread, "
@@ -172,7 +174,7 @@ def select_relevant_evidence(
     """
     if not chunks:
         if settings.DEBUG_MODE:
-            print("[RELEVANCE GATE] No candidate chunks — insufficient evidence")
+            logger.info("[RELEVANCE GATE] No candidate chunks — insufficient evidence")
         return []
 
     use_ce = reranker._cross_encoder is not None
@@ -180,7 +182,7 @@ def select_relevant_evidence(
 
     accepted: List[DocumentChunk] = []
     if settings.DEBUG_MODE:
-        print(
+        logger.info(
             f"[RELEVANCE GATE] query={query!r} candidates={len(chunks)} "
             f"control_ce={control_score} user_scoped={user_scoped}"
         )
@@ -189,7 +191,7 @@ def select_relevant_evidence(
         ok, reason = _chunk_is_relevant(chunk, control_score, use_ce, user_scoped, query=query)
         if settings.DEBUG_MODE:
             snippet = (chunk.text or "")[:80].replace("\n", " ")
-            print(
+            logger.info(
                 f"[RELEVANCE GATE] {'ACCEPT' if ok else 'REJECT'} "
                 f"doc={chunk.document_name!r} page={chunk.page_number} "
                 f"vector_sim={chunk.vector_score} rerank={chunk.rerank_score} "
@@ -204,7 +206,7 @@ def select_relevant_evidence(
     )
 
     if settings.DEBUG_MODE:
-        print(
+        logger.info(
             f"[RELEVANCE GATE] decision="
             f"{'RELEVANT' if accepted else 'INSUFFICIENT_EVIDENCE'} "
             f"accepted={len(accepted)}"
