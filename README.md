@@ -17,7 +17,9 @@ In short:
 
 The app runs on free hosting. If nobody has opened it for a while, the first load takes about a minute while the models start; after that answers come back in 1–2 seconds.
 
-![IntelliDoc answering a question with cited source rows](screenshots/02_factual_answer_with_sources.png)
+![35-second demo: a cited answer, a refusal with its reason, then uploading a second dataset and asking about it](screenshots/demo.gif)
+
+35 seconds, recorded on my machine: a question answered with sources, an unrelated question refused (with the reason), then `campus_store.json` uploaded and queried.
 
 ## Quick start
 
