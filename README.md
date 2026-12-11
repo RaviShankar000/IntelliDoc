@@ -485,10 +485,7 @@ All the suggested bonus features are in the Streamlit app:
 
 ## 13. Beyond the assignment: React + FastAPI version
 
-Alongside the Streamlit app I also built the same pipeline as a web app with a separate backend:
-
-- **Website (React):** https://intellidoc-rag.vercel.app (code in `frontend/`)
-- **API (FastAPI):** https://intellidoc-api-pjgu.onrender.com/docs (code in `backend/app/`)
+Alongside the Streamlit app I also built the same pipeline as a web app with a separate backend: a React front end in `frontend/` and a FastAPI backend in `backend/app/`. It isn't part of the assignment, so I run it locally rather than linking a live copy.
 
 It adds per-browser sessions (each visitor only sees their own uploads), PDF documents with page citations, and two more retrieval modes for long PDFs. The Streamlit app and the API share the same code under `backend/app/`, so the retrieval and grounding logic is identical in both.
 
@@ -505,4 +502,4 @@ npm install
 npm run dev                                    # http://localhost:5173
 ```
 
-The hosted API runs from the root `Dockerfile` on Render's free plan, so it may take ~1 minute to wake up after being idle.
+The root `Dockerfile` and `render.yaml` build the API for hosting (it runs the models on ONNX Runtime so it fits a 512 MB instance).
