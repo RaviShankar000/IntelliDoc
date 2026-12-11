@@ -359,7 +359,7 @@ python run_dataset_test_report.py --all-modes  # also Basic and Agentic
 python run_dataset_test_report.py --compare-models  # also rerun on the backup model
 ```
 
-All of these questions were written by me, so they only show that the app handles the cases I thought of. For questions from someone who hasn't seen the benchmark, there's `backend/run_cold_questions.py`: a friend fills in `data/cold_questions.csv` (question, whether it's in the dataset, what they expect), and the script writes `COLD_QUESTIONS_REPORT.md` with the answers, sources and whether each one was answered or refused correctly. That file is empty for now; I haven't filled it in myself on purpose.
+The benchmark questions are the ones I tuned the app against, so they can make it look better than it is. As a check, I wrote 24 new questions after the tuning was done (17 answerable, 7 not, in a more casual style), ran them once with `backend/run_cold_questions.py` and changed nothing afterwards. Result: 23/24, all 7 unanswerable ones refused. The miss is "what letter grade is 82 percent": the row only lists ranges (B+ is 80-84%) and the model refused instead of working it out. Details in [COLD_QUESTIONS_REPORT.md](COLD_QUESTIONS_REPORT.md). Anyone can add their own questions to `data/cold_questions.csv` and rerun it.
 
 ### Retrieval quality
 
@@ -462,7 +462,7 @@ IntelliDoc/
 ├── backend/
 │   ├── streamlit_app.py            # the Streamlit chatbot (UI)
 │   ├── run_dataset_test_report.py  # generates TEST_REPORT.md (uses the LLM)
-│   ├── run_cold_questions.py       # runs questions written by someone else
+│   ├── run_cold_questions.py       # runs new questions not in the benchmark
 │   ├── run_retrieval_eval.py       # generates RETRIEVAL_REPORT.md (no LLM)
 │   ├── measure_memory.py           # peak RAM with PyTorch vs ONNX Runtime
 │   ├── assets/streamlit_theme.css  # the UI styling
@@ -544,7 +544,7 @@ All the suggested bonus features are in the Streamlit app:
 - On my hard paraphrase set, plain vector search ranks the right row first more often (90%) than the full hybrid pipeline (83%), although the hybrid pipeline has every right row in its top 5. With a dataset this small, vector search plus the reranker would probably be enough; BM25 matters more for exact codes and names.
 - The answer check can't catch a made-up claim that has no numbers in it (see section 5). There's a test for exactly this case (`test_known_gap_made_up_claim_without_numbers`), marked as an expected failure, so the gap is recorded in the code and not just here. The fix I'd try is an entailment model or a second LLM call that checks each sentence against the row it cites.
 - The relevance thresholds were tuned on the FAQ and then checked on one more dataset (the campus store). A very different domain could still need them adjusted; they're all settings (`GATE_*` in `backend/app/config/settings.py`).
-- The test report has 21 questions. That's enough to catch the failure types above, but I'd want 50+ before trusting the numbers, ideally written by someone other than me.
+- The test report has 21 questions. That's enough to catch the failure types above, but I'd want 50+ before trusting the numbers, ideally written by someone other than me (the 24 extra questions in COLD_QUESTIONS_REPORT.md are a start).
 - The false-premise question is not fully stable on either model: most runs correct the wrong time, some refuse instead. A safe failure, but worth knowing.
 - Groq's free tier allows 200,000 tokens a day for the 120B model. When that runs out the app switches to the 20B model, which is a bit weaker on tricky questions (see the false-premise case). If both run out, answers are labelled "Unverified (LLM unavailable)".
 - Uploaded files live only for the session (and until a restart) on the free hosting.

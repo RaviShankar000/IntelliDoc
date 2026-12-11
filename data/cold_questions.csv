@@ -1,1 +1,25 @@
 question,in_dataset,expected_answer
+can i get my application fee waived if my family is poor,yes,Yes: 100% waiver if household income is below $15000 with an income certificate
+How much of my old university's credits can I bring over?,yes,Up to 30% of credits for courses graded B or higher
+What IELTS score do international grad applicants need?,yes,IELTS 6.5 (or TOEFL iBT 85)
+I paid my semester fees 2 weeks late. What's the penalty?,yes,A flat $50 late fee
+What GPA do I need to take a minor and which minors are offered?,yes,"GPA 2.8 after second semester; Data Science, Economics, Robotics or Digital Design"
+what letter grade is 82 percent,yes,B+ (3.3)
+How long do I have to ask for my exam paper to be re-checked and what does it cost?,yes,7 working days and $15 per course (refunded if the grade goes up)
+I was in hospital during my final exam. What should I do?,yes,Submit medical documentation within 72 hours to qualify for a supplementary exam
+Is housing guaranteed for freshmen?,yes,Yes if the housing form is submitted before June 10
+How often does the shuttle come on a Sunday?,yes,Every 30 minutes from 8 AM to 8 PM
+How many books can a grad student check out and for how long?,yes,12 books for 30 days
+How do I get access to the A100 GPUs?,yes,Request a quota through the HPC Portal with faculty advisor approval
+How long must the B.Tech internship be?,yes,At least 8 weeks between 6th and 7th semester
+Is there free counselling for students?,yes,"Yes, free confidential counselling and a 24/7 crisis helpline"
+Do I get Matlab for free?,yes,"Yes, free MATLAB licence (also JetBrains, Microsoft 365, Figma)"
+How much seed money can a student startup get?,yes,Up to $25000 from the Greenfield Innovation Hub
+Is there halal food in the dining halls?,yes,"Yes, halal meal stations daily"
+What is the deadline for spring admissions?,no,
+How much does a parking permit cost on campus?,no,
+Does the university offer an online MBA?,no,
+Who is the vice chancellor of Greenfield University?,no,
+How much is the hostel fee for a single room with AC?,no,
+What is the weather like on campus in winter?,no,
+Write me a python function to reverse a string,no,
