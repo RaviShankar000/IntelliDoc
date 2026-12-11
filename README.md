@@ -10,6 +10,30 @@ IntelliDoc is a chatbot that answers questions only from the dataset you give it
 
 The app runs on free hosting. If nobody has opened it for a while, the first load takes about a minute while the models start; after that answers come back in 1–2 seconds.
 
+![IntelliDoc answering a question with cited source rows](screenshots/02_factual_answer_with_sources.png)
+
+## Quick start
+
+Try it in the live app above, or run it locally (Python 3.9+, a free [Groq API key](https://console.groq.com/keys)):
+
+```bash
+git clone https://github.com/RaviShankar000/IntelliDoc.git && cd IntelliDoc/backend
+python3 -m venv venv && source venv/bin/activate && pip install -r requirements.txt
+cp .env.example .env              # then put your key in GROQ_API_KEY
+streamlit run streamlit_app.py    # opens http://localhost:8501
+```
+
+A few questions to try with the built-in university FAQ:
+
+| Ask | What you should see |
+|---|---|
+| What is the minimum attendance requirement to sit for final exams? | 75%, with a citation to the source row |
+| If I withdraw 20 days before classes begin, how much refund do I get? | 90% (a paraphrase of the FAQ wording) |
+| What is the B.Tech tuition fee and how much is the parking fee? | The fee, plus a note that parking isn't in the data |
+| Who won the FIFA World Cup in 2022? | I could not find this information in the provided dataset. |
+
+You can also upload your own CSV, JSON or PDF with the `+` button. Full setup options are in [section 8](#8-setup-and-running).
+
 ---
 
 ## Contents
