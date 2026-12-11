@@ -174,6 +174,11 @@ def score_response(case: Dict, response) -> Dict:
         "Note": note,
         "Grounding Status": response.grounding_status,
         "Top Cosine Sim": round(top_sim, 3) if top_sim is not None else None,
+        "Top Rerank Score": (
+            round(response.citations[0].rerank_score, 2)
+            if response.citations and getattr(response.citations[0], "rerank_score", None) is not None else None
+        ),
+        "Refusal Reason": getattr(response, "refusal_reason", None) or "",
         "Latency (ms)": response.technical_details.execution_time_ms,
         "LLM": getattr(response.technical_details, "llm_provider", None) or "-",
     }

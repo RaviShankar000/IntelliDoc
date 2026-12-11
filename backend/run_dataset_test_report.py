@@ -155,15 +155,24 @@ def main():
         "",
         "## Detailed results (Hybrid RAG, the default mode)",
         "",
-        "| # | Type | Question | What it tests | Expected | Actual answer | Row retrieved (rank) | Grounded? | Note |",
-        "|---:|---|---|---|---|---|---|:---:|---|",
+        "Scores are for the top cited row. Similarity is the cosine similarity between the question and the row "
+        "(0 to 1). Rerank is the cross-encoder score (higher is more relevant; the relevance gate accepts a row at "
+        "0 or above, or when it beats an unrelated control passage by a wide margin). Refused questions have no "
+        "sources, so no scores; the note says which check refused them.",
+        "",
+        "| # | Type | Question | What it tests | Expected | Actual answer | Sources sent to the LLM | Top source: similarity / rerank | Grounded? | Note |",
+        "|---:|---|---|---|---|---|---|---|:---:|---|",
     ]
     for i, r in enumerate(adv_rows, start=1):
         rank = f" (#{r['Expected Row Rank']})" if r["Expected Row Rank"] else ""
-        retrieved = (r["Retrieved Rows"].split(", ")[0] + rank) if r["Retrieved Rows"] != "-" else "none"
+        sources = (r["Retrieved Rows"] + (f" (expected row #{r['Expected Row Rank']})" if rank else "")) \
+            if r["Retrieved Rows"] != "-" else "none"
+        sim, ce = r["Top Cosine Sim"], r["Top Rerank Score"]
+        scores = f"{sim:.2f} / {ce:.2f}" if sim is not None and ce is not None else "-"
+        note = r["Note"] + (f" ({r['Refusal Reason']})" if r["Refusal Reason"] else "")
         lines.append(
             f"| {i} | {r['Type']} | {_esc(r['Question'])} | {_esc(r['Tests'] or '-')} | {_esc(r['Expected'])} | "
-            f"{_esc(r['Actual Answer'])} | {retrieved} | {_yes(r['Grounded Correctly'])} | {_esc(r['Note'])} |"
+            f"{_esc(r['Actual Answer'])} | {_esc(sources)} | {scores} | {_yes(r['Grounded Correctly'])} | {_esc(note)} |"
         )
 
     failures = [
