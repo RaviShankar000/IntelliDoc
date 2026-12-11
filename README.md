@@ -412,6 +412,7 @@ IntelliDoc/
 │   ├── streamlit_app.py            # the Streamlit chatbot (UI)
 │   ├── run_dataset_test_report.py  # generates TEST_REPORT.md (uses the LLM)
 │   ├── run_retrieval_eval.py       # generates RETRIEVAL_REPORT.md (no LLM)
+│   ├── measure_memory.py           # peak RAM with PyTorch vs ONNX Runtime
 │   ├── assets/streamlit_theme.css  # the UI styling
 │   ├── requirements.txt            # app dependencies (requirements-dev.txt adds pytest)
 │   ├── .env.example
@@ -465,7 +466,7 @@ All the suggested bonus features are in the Streamlit app:
 - **The same answer logic in four places.** Each retrieval mode had grown its own copy of "call the LLM, check the answer, refuse if it fails", and they had drifted apart (Agentic mode once had a weaker prompt, and Basic mode didn't check answers at all). It's now one function, `generate_grounded_answer()` in `rag/grounded_answer.py`, that every mode calls.
 - **Groq rate limits.** The free tier allows a limited number of tokens per minute, so running the full test report sometimes hit HTTP 429. The client now waits and retries as long as Groq asks, and the report marks any answer that didn't come from the LLM.
 - **Follow-up questions.** At first every short question was mixed with words from the previous one, so "When is the add/drop deadline?" after a library question also searched for "library". Now history is only used for real follow-ups ("what about Sunday?", "is it open on holidays?").
-- **Free hosting memory.** The FastAPI version needed ~505 MB with PyTorch, over the 512 MB free limit. I switched the hosted API to run the same two models through ONNX Runtime (~310 MB) and checked the scores still match.
+- **Free hosting memory.** With PyTorch the retrieval stack peaks at about 480 MB, and the FastAPI server crashed on a 512 MB free instance. I switched the hosted API to run the same two models through ONNX Runtime with their 8-bit exports, which peaks at about 320 MB, and checked the scores still match (`tests/test_onnx_models.py`). `python measure_memory.py` in `backend/` reproduces both numbers (measured on my Mac; Linux will differ a little).
 
 ---
 
