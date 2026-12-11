@@ -11,11 +11,11 @@ In short:
 - **Grounding isn't left to the prompt.** A relevance check refuses before the LLM is called when no row matches, and an answer check rejects citations that point at rows the model never saw.
 - **Honest retrieval numbers.** On 29 hard paraphrases, adding BM25 to vector search *lowers* Recall@1 (0.90 to 0.69); the cross-encoder reranker brings it back to 0.83 with every right row in the top 5. Section 11 explains why I kept it.
 - **Tested beyond the happy path.** A 21-question report with 9 edge cases (prompt injection, false premise, partial and near-miss questions, typos), plus a second dataset with a completely different schema.
-- **99 automated tests**, run by CI on Python 3.9 and 3.11 on every push.
+- **101 automated tests**, run by CI on Python 3.9 and 3.11 on every push.
 
 **Live app (Streamlit):** https://intellidoc-nw7kkgebbtrgtz82kr6sbq.streamlit.app/ (last checked working on 12 December 2026)
 
-The app runs on free hosting. If nobody has opened it for a while, the first load takes about a minute while the models start; after that answers come back in 1–2 seconds.
+The app runs on free hosting. If nobody has opened it for a while, the first load takes about a minute while the models start; after that answers come back in 1–2 seconds. If the free Groq quota for the day is used up on both models, answers show the closest rows labelled "Unverified (LLM unavailable)" instead of a generated answer. That's the app refusing to guess, not a crash.
 
 ![35-second demo: a cited answer, a refusal with its reason, then uploading a second dataset and asking about it](screenshots/demo.gif)
 
@@ -361,7 +361,7 @@ python run_dataset_test_report.py --all-modes  # also Basic and Agentic
 python run_dataset_test_report.py --compare-models  # also rerun on the backup model
 ```
 
-The benchmark questions are the ones I tuned the app against, so they can make it look better than it is. As a check, I wrote 24 new questions after the tuning was done (17 answerable, 7 not, in a more casual style), ran them with `backend/run_cold_questions.py` and changed nothing in the app to make them pass. Result: 23/24. The first run missed "what letter grade is 82 percent"; after the Ph.D. fix in [section 12](#12-problems-i-ran-into) I reran it once and that question passed, but "How much is the hostel fee for a single room with AC?" got the twin-room fee plus "the single AC room isn't in the data" instead of a clean refusal. No invented price, but I count it as a miss. Details in [COLD_QUESTIONS_REPORT.md](COLD_QUESTIONS_REPORT.md). Anyone can add their own questions to `data/cold_questions.csv` and rerun it.
+The benchmark questions are the ones I tuned the app against, so they can make it look better than it is. As a check, I wrote 24 new questions after the tuning was done (17 answerable, 7 not, in a more casual style), ran them with `backend/run_cold_questions.py` and changed nothing in the app to make them pass. Result: 23/24. The first run missed "what letter grade is 82 percent"; after the Ph.D. fix in [section 12](#12-problems-i-ran-into) I reran it once and that question passed, but "How much is the hostel fee for a single room with AC?" got the twin-room fee plus "the single AC room isn't in the data" instead of a clean refusal. No invented price, but I count it as a miss. It's also a real tension in my own prompt: rule 3 tells the model to answer the part it can and name the missing part, which is exactly what it did here. A near-miss question looks like a partial one, and I haven't found a prompt that reliably tells the two apart. Details in [COLD_QUESTIONS_REPORT.md](COLD_QUESTIONS_REPORT.md). Anyone can add their own questions to `data/cold_questions.csv` and rerun it.
 
 ### Retrieval quality
 
@@ -383,7 +383,7 @@ python run_retrieval_eval.py      # writes ../RETRIEVAL_REPORT.md
 
 ### Automated tests
 
-There are 99 pytest tests covering ingestion and cleaning (including near-duplicates and bad files), retrieval, spelling correction, citations, the refusal behaviour, partial answers, the answer check against fake citations and numbers, two Streamlit sessions not sharing data, the benchmark scoring and so on. They run offline (no API key needed) against a temporary database:
+There are 101 pytest tests covering ingestion and cleaning (including near-duplicates and bad files), retrieval, spelling correction, citations, the refusal behaviour, partial answers, the answer check against fake citations and numbers, two Streamlit sessions not sharing data, the benchmark scoring and so on. They run offline (no API key needed) against a temporary database:
 
 ```bash
 cd backend
