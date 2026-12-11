@@ -279,7 +279,9 @@ def render_assistant_message(content: str, meta: Optional[Dict]):
     if parts:
         st.markdown(f'<div class="id-meta-row">{"".join(parts)}</div>', unsafe_allow_html=True)
 
-    st.markdown(content)
+    # Streamlit renders text between two $ signs as LaTeX, which swallowed amounts
+    # like "$6,200 ... $9,800" (and the spaces between them). Show $ literally.
+    st.markdown(content.replace("$", "\\$"))
 
     if meta and meta.get("citations"):
         pills = []
@@ -494,7 +496,7 @@ def main():
                 for msg in st.session_state.messages:
                     if msg["role"] == "user":
                         st.markdown(
-                            f'<div class="id-user-bubble"><div class="id-user-pill">{msg["content"]}</div></div>',
+                            f'<div class="id-user-bubble"><div class="id-user-pill">{html.escape(msg["content"])}</div></div>',
                             unsafe_allow_html=True,
                         )
                     else:
@@ -732,7 +734,7 @@ def main():
                             f"Latency: `{res.technical_details.execution_time_ms} ms` · "
                             f"Top Sim: `{f'{top_sim:.3f}' if top_sim is not None else 'n/a'}`"
                         )
-                        st.write(res.answer)
+                        st.markdown(res.answer.replace("$", "\\$"))
 
             st.divider()
             st.markdown(f"**{len(BENCHMARK_CASES)}-Question Labelled Benchmark (University FAQ)**")
