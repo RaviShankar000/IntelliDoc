@@ -15,6 +15,7 @@ Acceptance rules (cross-encoder path), thresholds configurable via settings.GATE
   2. user_scoped and CE >= GATE_CE_SCOPED_MIN (-8.5)     -> user explicitly chose this doc
   3. single-entity keyword hit and (CE >= GATE_CE_ENTITY_MIN (-8.0) or control_gap >= 3.0)
   4. control_gap >= GATE_CONTROL_GAP (4.7) AND cosine >= GATE_COSINE_STRONG (0.38)
+  5. control_gap >= GATE_CONTROL_GAP_STRONG (6.5) AND cosine >= GATE_COSINE_SCOPED (0.20)
 
 These thresholds were calibrated on a small hand-labelled query set; recalibrate
 them (env vars) against your own documents for a production deployment.
@@ -38,6 +39,7 @@ CE_MIN_WITH_STRONG_COSINE = settings.GATE_CE_ENTITY_MIN
 COSINE_STRONG = settings.GATE_COSINE_STRONG
 COSINE_SCOPED = settings.GATE_COSINE_SCOPED
 CE_CONTROL_GAP = settings.GATE_CONTROL_GAP
+CE_CONTROL_GAP_STRONG = settings.GATE_CONTROL_GAP_STRONG
 FALLBACK_MIN_SCORE = 0.3
 
 INSUFFICIENT_ANSWER = (
@@ -137,6 +139,12 @@ def _chunk_is_relevant(
                 return True, (
                     f"ce={ce:.4f} cosine={sim:.4f} control_gap={gap:.4f} >= {CE_CONTROL_GAP}"
                 )
+
+        # Rule 5: Very large CE gap over control with modest cosine. Long multi-field rows
+        # (a product with price, stock, warranty and notes) embed further from a short
+        # question than a FAQ answer does, so cosine alone under-rates them.
+        if gap is not None and gap >= CE_CONTROL_GAP_STRONG and sim is not None and sim >= COSINE_SCOPED:
+            return True, f"ce={ce:.4f} cosine={sim:.4f} control_gap={gap:.4f} >= {CE_CONTROL_GAP_STRONG}"
 
         return False, (
             f"ce={ce:.4f} cosine={sim if sim is not None else 'n/a'} "

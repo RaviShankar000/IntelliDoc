@@ -78,6 +78,9 @@ class Settings(BaseModel):
     GATE_COSINE_STRONG: float = Field(default_factory=lambda: float(os.getenv("GATE_COSINE_STRONG", "0.38")))
     GATE_COSINE_SCOPED: float = Field(default_factory=lambda: float(os.getenv("GATE_COSINE_SCOPED", "0.20")))
     GATE_CONTROL_GAP: float = Field(default_factory=lambda: float(os.getenv("GATE_CONTROL_GAP", "4.7")))
+    # A row that beats the unrelated control passage by this much is relevant even when
+    # its vector similarity is modest (long multi-field rows, e.g. product catalogues).
+    GATE_CONTROL_GAP_STRONG: float = Field(default_factory=lambda: float(os.getenv("GATE_CONTROL_GAP_STRONG", "6.5")))
 
 settings = Settings()
 
