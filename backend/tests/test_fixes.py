@@ -482,3 +482,70 @@ def test_partial_answer_with_citations_is_not_treated_as_a_refusal():
     refusal = "I could not find this information in the provided dataset."
     assert is_refusal_only(refusal) and not is_refusal_only(partial)
     assert AnswerVerifier().verify_answer("q", refusal, [chunk], [])["status"] == "Insufficient Evidence"
+
+
+class _FakeResp:
+    def __init__(self, status, text="", content=None):
+        self.status_code, self.text, self.headers = status, text, {}
+        self._content = content
+
+    def json(self):
+        return {"choices": [{"message": {"content": self._content}}]}
+
+
+def _fake_groq(monkeypatch, responses_by_model, calls, sleeps):
+    import httpx
+    from app.llm import openrouter_client as oc
+
+    class FakeClient:
+        def __init__(self, *a, **k): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def post(self, url, headers=None, json=None):
+            calls.append(json["model"])
+            queue = responses_by_model[json["model"]]
+            return queue.pop(0) if len(queue) > 1 else queue[0]
+
+    monkeypatch.setattr(httpx, "Client", FakeClient)
+    monkeypatch.setattr(oc.time, "sleep", lambda s: sleeps.append(s))
+    monkeypatch.setattr(oc.settings, "GROQ_API_KEY", "test-key")
+    monkeypatch.setattr(oc.settings, "GROQ_MODEL", "openai/gpt-oss-120b")
+    monkeypatch.setattr(oc.settings, "GROQ_FALLBACK_MODEL", "openai/gpt-oss-20b")
+    return oc.OpenRouterLLMClient()
+
+
+def test_groq_switches_to_backup_model_immediately_on_daily_limit(monkeypatch):
+    calls, sleeps = [], []
+    daily = _FakeResp(429, "Rate limit reached ... on tokens per day (TPD): Limit 200000. Please try again in 7m28s")
+    client = _fake_groq(monkeypatch, {
+        "openai/gpt-oss-120b": [daily],
+        "openai/gpt-oss-20b": [_FakeResp(200, content="Tuition is $6,200 [1].")],
+    }, calls, sleeps)
+    chunk = _chunk("doc_a", "Annual tuition for B.Tech programs is $6,200.")
+    answer, _ = client.generate_answer("tuition?", [chunk], llm_provider="groq")
+    assert answer == "Tuition is $6,200 [1]."
+    assert calls == ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]  # no retries on a daily limit
+    assert sleeps == []
+    assert client.last_used_provider == "groq" and client.last_used_model == "openai/gpt-oss-20b"
+
+
+def test_groq_retries_once_on_per_minute_limit_then_uses_backup(monkeypatch):
+    calls, sleeps = [], []
+    minute = _FakeResp(429, "Rate limit reached on tokens per minute (TPM). Please try again in 1.5s")
+    client = _fake_groq(monkeypatch, {
+        "openai/gpt-oss-120b": [minute],
+        "openai/gpt-oss-20b": [_FakeResp(200, content="ok [1]")],
+    }, calls, sleeps)
+    answer, _ = client.generate_answer("q", [_chunk("doc_a", "text")], llm_provider="groq")
+    assert answer == "ok [1]"
+    assert calls == ["openai/gpt-oss-120b", "openai/gpt-oss-120b", "openai/gpt-oss-20b"]
+    assert len(sleeps) == 1 and sleeps[0] < 5
+
+
+def test_groq_main_model_used_when_available(monkeypatch):
+    calls, sleeps = [], []
+    client = _fake_groq(monkeypatch, {"openai/gpt-oss-120b": [_FakeResp(200, content="fine [1]")],
+                                      "openai/gpt-oss-20b": [_FakeResp(200, content="backup")]}, calls, sleeps)
+    answer, _ = client.generate_answer("q", [_chunk("doc_a", "text")], llm_provider="groq")
+    assert answer == "fine [1]" and calls == ["openai/gpt-oss-120b"]
+    assert client.last_used_model == "openai/gpt-oss-120b"

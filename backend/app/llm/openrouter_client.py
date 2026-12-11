@@ -23,6 +23,12 @@ MAX_RETRIES = 3
 MAX_RETRY_WAIT_SECONDS = 20.0
 
 
+def _is_daily_limit(resp) -> bool:
+    """429 because a per-day quota (tokens or requests) is used up: waiting seconds won't help."""
+    text = (getattr(resp, "text", "") or "").lower()
+    return resp.status_code == 429 and ("per day" in text or "(tpd)" in text or "(rpd)" in text)
+
+
 def _retry_delay(resp, attempt: int) -> float:
     """Seconds to wait: Retry-After header, then "try again in 1.5s" in the body, then exponential backoff."""
     header = resp.headers.get("retry-after") if hasattr(resp, "headers") else None
@@ -216,15 +222,32 @@ class OpenRouterLLMClient:
             if not settings.GROQ_API_KEY.strip():
                 self.last_error = "GROQ_API_KEY is not set."
             else:
+                backup = (settings.GROQ_FALLBACK_MODEL or "").strip()
+                has_backup = bool(backup) and backup != model_name
                 ans = self._call_openai_compatible(
                     base_url=settings.GROQ_BASE_URL,
                     api_key=settings.GROQ_API_KEY,
                     model=model_name,
                     messages=messages,
                     provider_label="Groq",
+                    # With a backup model available, don't keep the user waiting on retries.
+                    max_retries=1 if has_backup else MAX_RETRIES,
                 )
                 if ans:
                     return ans, citations
+                if has_backup:
+                    # Groq limits each model separately, so the smaller model usually still has quota.
+                    print(f"[Groq] {model_name} unavailable ({self.last_error}); trying backup {backup}")
+                    ans = self._call_openai_compatible(
+                        base_url=settings.GROQ_BASE_URL,
+                        api_key=settings.GROQ_API_KEY,
+                        model=backup,
+                        messages=messages,
+                        provider_label="Groq",
+                    )
+                    if ans:
+                        self.last_used_model = backup
+                        return ans, citations
 
         elif provider == "huggingface":
             if not settings.HF_API_KEY.strip():
@@ -287,6 +310,7 @@ class OpenRouterLLMClient:
         messages: List[Dict[str, str]],
         provider_label: str,
         extra_headers: Optional[Dict[str, str]] = None,
+        max_retries: int = MAX_RETRIES,
     ) -> Optional[str]:
         try:
             headers = {
@@ -304,7 +328,7 @@ class OpenRouterLLMClient:
             }
             url = f"{base_url.rstrip('/')}/chat/completions"
             with httpx.Client(timeout=30.0) as client:
-                for attempt in range(MAX_RETRIES + 1):
+                for attempt in range(max_retries + 1):
                     resp = client.post(url, headers=headers, json=payload)
                     if resp.status_code == 200:
                         data = resp.json()
@@ -312,10 +336,10 @@ class OpenRouterLLMClient:
                     err = f"{provider_label} API HTTP {resp.status_code}: {resp.text[:200]}"
                     self.last_error = err
                     print(f"[{provider_label}] {err}")
-                    if resp.status_code not in RETRYABLE_STATUS or attempt == MAX_RETRIES:
+                    if resp.status_code not in RETRYABLE_STATUS or attempt == max_retries or _is_daily_limit(resp):
                         break
                     wait = _retry_delay(resp, attempt)
-                    print(f"[{provider_label}] retrying in {wait:.1f}s (attempt {attempt + 2}/{MAX_RETRIES + 1})")
+                    print(f"[{provider_label}] retrying in {wait:.1f}s (attempt {attempt + 2}/{max_retries + 1})")
                     time.sleep(wait)
         except Exception as e:
             self.last_error = f"{provider_label} request failed: {e}"

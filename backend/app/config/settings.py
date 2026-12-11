@@ -28,6 +28,8 @@ class Settings(BaseModel):
     # Groq API (Open-weight models: GPT-OSS, Qwen, Llama)
     GROQ_API_KEY: str = Field(default_factory=lambda: os.getenv("GROQ_API_KEY", ""))
     GROQ_MODEL: str = Field(default_factory=lambda: os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"))
+    # Used automatically when GROQ_MODEL is rate-limited or out of daily quota. Empty = no backup.
+    GROQ_FALLBACK_MODEL: str = Field(default_factory=lambda: os.getenv("GROQ_FALLBACK_MODEL", "openai/gpt-oss-20b"))
     GROQ_BASE_URL: str = Field(default_factory=lambda: os.getenv("GROQ_BASE_URL", "https://api.groq.com/openai/v1"))
 
     # Ollama Local Open-Weight Models

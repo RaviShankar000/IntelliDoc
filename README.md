@@ -222,7 +222,8 @@ Two smaller things also help retrieval stay clean:
 
 ### Error handling
 
-- **No API key / LLM down / rate limited:** the client retries (waiting as long as the provider asks). If it still fails, the app doesn't crash and doesn't pretend to answer: it shows the closest rows with the message "The AI model is not available right now … these are the closest rows in the dataset; they may not answer your question", labelled **Unverified (LLM unavailable)**. Questions with no relevant rows are still refused as usual. I added the label after noticing that, without an LLM, "What is the MBA fee?" showed the B.Tech fee row marked as a grounded answer.
+- **Groq quota used up:** Groq limits each model separately (the free tier gives `gpt-oss-120b` 200,000 tokens a day). If the main model is rate-limited or out of daily quota, the app switches straight to a backup model (`gpt-oss-20b`, set with `GROQ_FALLBACK_MODEL`) instead of making the user wait; the answer's model badge shows which one replied. I added this after my own testing used up a day's 120B quota and the live app stopped answering.
+- **No API key / every model down:** the client retries short rate limits (waiting as long as the provider asks). If it still fails, the app doesn't crash and doesn't pretend to answer: it shows the closest rows with the message "The AI model is not available right now … these are the closest rows in the dataset; they may not answer your question", labelled **Unverified (LLM unavailable)**. Questions with no relevant rows are still refused as usual. I added the label after noticing that, without an LLM, "What is the MBA fee?" showed the B.Tech fee row marked as a grounded answer.
 - **Empty LLM response:** treated the same as a failed call.
 - **Bad uploads** (empty, corrupt, scanned PDF, wrong JSON shape, wrong encoding): a readable message such as "Uploaded dataset is empty." instead of a traceback.
 - **Unexpected errors while answering:** the UI shows "Something went wrong while answering that question. Please try again." and the error is logged.
@@ -366,6 +367,7 @@ If no LLM is configured the app still runs: it falls back to returning the retri
 |---|---|---|
 | `LLM_PROVIDER` | `groq` | `groq`, `ollama`, `huggingface`, `openrouter` or `auto` (first one with a key) |
 | `GROQ_API_KEY` / `GROQ_MODEL` | – / `openai/gpt-oss-120b` | Groq credentials and model |
+| `GROQ_FALLBACK_MODEL` | `openai/gpt-oss-20b` | Backup Groq model used automatically when the main one is rate-limited |
 | `OLLAMA_BASE_URL` / `OLLAMA_MODEL` | `http://localhost:11434` / `llama3.2` | Local Ollama |
 | `HF_API_KEY` / `HF_MODEL` | – / `meta-llama/Llama-3.1-8B-Instruct` | Hugging Face Inference API |
 | `EMBEDDING_MODEL` | `all-MiniLM-L6-v2` | Sentence Transformers model |
@@ -441,7 +443,7 @@ All the suggested bonus features are in the Streamlit app:
 - The relevance thresholds were tuned on this dataset and a few test PDFs. Another domain might need them adjusted.
 - The test report has 21 questions. That's enough to catch the failure types above, but I'd want 50+ before trusting the numbers, ideally written by someone other than me.
 - The false-premise question depends on the model: 120B corrects it, the smaller 20B still refuses it. A safe failure, but worth knowing.
-- Groq's free tier allows 200,000 tokens a day for the 120B model. Heavy testing can use that up; the app then labels its answers "Unverified (LLM unavailable)" until the quota frees up.
+- Groq's free tier allows 200,000 tokens a day for the 120B model. When that runs out the app switches to the 20B model, which is a bit weaker on tricky questions (see the false-premise case). If both run out, answers are labelled "Unverified (LLM unavailable)".
 - Uploaded files live only for the session (and until a restart) on the free hosting.
 - PDFs need a text layer; scanned PDFs are rejected because there's no OCR.
 
