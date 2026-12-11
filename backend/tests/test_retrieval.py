@@ -1,6 +1,8 @@
-import pytest
 from app.models.schemas import DocumentChunk
-from app.retrieval import VectorStore, BM25SearchEngine, reciprocal_rank_fusion, ContextCompressor
+from app.retrieval import reciprocal_rank_fusion, ContextCompressor
+import threading
+from app.retrieval import BM25SearchEngine
+
 
 def test_hybrid_rrf_fusion():
     c1 = DocumentChunk(chunk_id="c1", document_id="d1", document_name="doc.pdf", page_number=1, text="Q3 revenue was 50M", char_count=18)
@@ -21,3 +23,29 @@ def test_context_compressor():
     
     assert len(compressed) == 1
     assert "Q3 revenue" in compressed[0].compressed_text
+
+
+def test_bm25_search_is_consistent_while_reindexing():
+    engine = BM25SearchEngine()
+    mk = lambda i: DocumentChunk(chunk_id=f"c{i}", document_id="d", document_name="x", page_number=1, text=f"token{i} shared words", char_count=10)
+    small = [mk(i) for i in range(3)]
+    large = [mk(i) for i in range(400)]
+    engine.index_chunks(small)
+    errors = []
+    stop = threading.Event()
+
+    def searcher():
+        while not stop.is_set():
+            try:
+                engine.search("shared token2", top_k=5)
+            except Exception as e:  # IndexError before the fix
+                errors.append(e)
+
+    t = threading.Thread(target=searcher)
+    t.start()
+    for _ in range(30):
+        engine.index_chunks(large)
+        engine.index_chunks(small)
+    stop.set()
+    t.join()
+    assert errors == []

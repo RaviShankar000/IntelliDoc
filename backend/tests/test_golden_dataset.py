@@ -1,14 +1,9 @@
 import pytest
 import fitz  # PyMuPDF
-from pathlib import Path
-from app.ingestion import parse_pdf, DocumentChunker, ParsedDocument
+from app.ingestion import parse_pdf, DocumentChunker
 from app.models.schemas import ChunkingStrategy, ChatRequest, RetrievalMode
-from app.retrieval import VectorStore, BM25SearchEngine, reciprocal_rank_fusion, ContextCompressor
-from app.reranking import Reranker
-from app.rag import QueryTransformer, AnswerVerifier, RAGPipeline
-from app.agents import AgenticRAGGraph
-from app.pageindex import StructureAwareRetriever
-from app.rlm import RLMContextExplorer
+from app.retrieval import VectorStore, BM25SearchEngine
+from app.rag import RAGPipeline
 
 @pytest.fixture(scope="module")
 def golden_pdf_path(tmp_path_factory):
@@ -122,7 +117,7 @@ def test_citation_page_accuracy(golden_pdf_path):
 def test_document_scoped_retrieval():
     from app.api.routes_chat import resolve_document_filter
     from app.api.routes_documents import DOCUMENT_REGISTRY
-    from app.models.schemas import DocumentMetadata, ChunkingStrategy
+    from app.models.schemas import DocumentMetadata
     
     # Mock registry
     DOCUMENT_REGISTRY["doc_acme_spec"] = DocumentMetadata(

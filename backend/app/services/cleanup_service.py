@@ -2,7 +2,7 @@ import os
 import asyncio
 import datetime
 from pathlib import Path
-from typing import Optional, List, Iterable, Dict, Set
+from typing import Optional, List, Iterable
 from app.config import settings
 from app.models.schemas import DocumentMetadata
 import logging

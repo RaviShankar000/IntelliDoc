@@ -7,7 +7,6 @@ from app.models.schemas import (
     DocumentChunk,
     DocumentHierarchy,
     StructureNode,
-    TechnicalDetails,
     RetrievalTraceStep
 )
 from app.ingestion.pdf_parser import ParsedDocument

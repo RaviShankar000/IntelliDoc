@@ -2,6 +2,34 @@ import re
 from typing import List, Dict, Any, Optional
 from app.models.schemas import DocumentChunk, Citation
 
+# Phrases an answer uses when (part of) the information isn't in the evidence.
+MISSING_INFO_PHRASES = (
+    "could not find", "couldn't find", "do not provide enough information", "do not contain enough",
+    "does not contain enough", "insufficient evidence", "not enough relevant information",
+    "documents do not contain", "cannot answer this question", "no relevant information",
+    "not available in the", "not provided", "not mention", "not included", "no information",
+    "not specified", "not listed", "not covered", "does not contain", "doesn't contain",
+    "does not include", "doesn't include", "does not specify", "doesn't specify",
+    "not in the provided", "isn't in the", "no details",
+)
+_CITATION_RE = re.compile(r"[\[【]\s*\d+")
+
+
+def cites_sources(answer: str) -> bool:
+    return _CITATION_RE.search(answer or "") is not None
+
+
+def says_information_missing(answer: str) -> bool:
+    text = (answer or "").lower().replace("\u2019", "'")
+    return any(phrase in text for phrase in MISSING_INFO_PHRASES)
+
+
+def is_refusal(answer: str) -> bool:
+    """A refusal says the information is missing and cites nothing. A partial answer
+    ("Tuition is $6,200 [1]; the parking fee is not in the dataset") is not a refusal."""
+    return says_information_missing(answer) and not cites_sources(answer)
+
+
 class AnswerVerifier:
     def verify_answer(
         self,
@@ -39,27 +67,7 @@ class AnswerVerifier:
                         "reason": f"Citation points to unrequested document: {cit.document_name}."
                     }
 
-        INSUFFICIENT_PHRASES = [
-            "could not find this information in the provided dataset",
-            "could not find this information",
-            "do not provide enough information",
-            "do not contain enough",
-            "insufficient evidence",
-            "couldn't find enough information",
-            "could not find enough information",
-            "not enough relevant information",
-            "does not contain enough",
-            "documents do not contain",
-            "cannot answer this question",
-            "not available in the uploaded",
-            "not available in the provided",
-            "no relevant information",
-        ]
-        # A partial answer ("Tuition is $6,200 [1]; the parking fee is not available in the
-        # provided dataset") also contains these phrases. It only counts as "no information"
-        # when it doesn't cite anything.
-        cites_sources = re.search(r"\[\d+\]|【\d+", answer or "") is not None
-        if any(phrase in answer.lower() for phrase in INSUFFICIENT_PHRASES) and not cites_sources:
+        if is_refusal(answer):
             return {
                 "status": "Insufficient Evidence",
                 "grounded": False,

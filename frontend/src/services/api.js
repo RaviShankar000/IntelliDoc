@@ -19,7 +19,7 @@ function loadSessionId() {
     const fresh = generateSessionId();
     localStorage.setItem(SESSION_STORAGE_KEY, fresh);
     return fresh;
-  } catch (_) {
+  } catch {
     return generateSessionId(); // storage blocked: session lasts for this page load
   }
 }
@@ -37,7 +37,7 @@ async function parseError(res, fallback) {
   try {
     const data = await res.json();
     return data.detail || fallback;
-  } catch (_) {
+  } catch {
     return `${fallback} (${res.status})`;
   }
 }
@@ -68,7 +68,7 @@ export async function uploadDocument(file) {
       throw new Error(await parseError(res, 'Upload failed'));
     }
     meta = await res.json();
-  } catch (e) {
+  } catch {
     clearTimeout(timer);
     if (e.name === 'AbortError') {
       throw new Error('Upload timed out. Please try a smaller file or try again.');
@@ -193,7 +193,7 @@ export async function fetchBackendHealth() {
     if (!res.ok) return null;
     const data = await res.json();
     return data.status === 'healthy' ? data : null;
-  } catch (e) {
+  } catch {
     return null;
   }
 }

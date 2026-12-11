@@ -1,4 +1,6 @@
 import re
+
+from app.retrieval.bm25_search import STOPWORDS
 from typing import List, Optional, Tuple
 
 
@@ -84,7 +86,7 @@ class QueryTransformer:
         # self-contained question ("When is the add/drop deadline?") must not, or
         # the previous topic leaks into retrieval and pulls in unrelated rows.
         if history_context and self.is_follow_up(query_strip):
-            stop = {"about", "which", "there", "their", "these", "those", "would", "could", "should", "what", "where"}
+            stop = STOPWORDS | {"their", "there", "these", "those"}
             current = {w.lower() for w in re.findall(r"[a-zA-Z0-9]+", query_strip)}
             unique_kw: List[str] = []
             for turn in reversed(history_context[-2:]):

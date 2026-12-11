@@ -19,9 +19,11 @@ Acceptance rules (cross-encoder path), thresholds configurable via settings.GATE
 These thresholds were calibrated on a small hand-labelled query set; recalibrate
 them (env vars) against your own documents for a production deployment.
 """
+import re
 from typing import List, Optional, Tuple
 from app.models.schemas import DocumentChunk
 from app.config import settings
+from app.retrieval.bm25_search import STOPWORDS
 import logging
 logger = logging.getLogger(__name__)
 
@@ -43,12 +45,6 @@ INSUFFICIENT_ANSWER = (
 )
 
 
-def is_refusal_only(answer: str) -> bool:
-    """True when the answer is just the refusal sentence (nothing else answered)."""
-    text = " ".join((answer or "").split()).strip().lower()
-    return text.startswith("i could not find this information") and len(text) < 90
-
-
 def insufficient_answer(query: str) -> str:
     return INSUFFICIENT_ANSWER
 
@@ -68,19 +64,15 @@ def _control_score(query: str, reranker) -> Optional[float]:
     return ranked[0].rerank_score
 
 
-import re
 
-_COMMON_QUERY_WORDS = {
-    "what", "is", "the", "a", "an", "of", "in", "on", "at", "to", "for",
-    "with", "by", "from", "was", "were", "are", "be", "been", "who", "how",
-    "why", "when", "where", "which", "that", "this", "it", "do", "did", "does",
-    "has", "had", "have", "tell", "explain", "about", "mentioned", "describe",
-    "useful", "use", "uses", "much", "many", "some", "any", "pdf", "give", "show",
-    "first", "second", "third", "last", "main", "most", "also", "into", "over",
-    "other", "their", "there", "then", "than", "them", "these", "those", "such",
-    "like", "only", "same", "well", "very", "even", "more", "make", "made",
-    "state", "year", "years", "name", "names", "type", "types", "role", "roles",
-    "mention", "document", "file", "says", "written", "given", "provided", "list"
+# Base stopwords (shared with BM25) plus words that are common in questions but say
+# nothing about the topic, so they shouldn't count as a keyword match.
+_COMMON_QUERY_WORDS = STOPWORDS | {
+    "also", "any", "document", "even", "file", "first", "given", "into", "last", "like", "list",
+    "made", "main", "make", "many", "mention", "more", "most", "much", "name", "names", "only",
+    "other", "over", "provided", "role", "roles", "same", "says", "second", "some", "state",
+    "such", "than", "their", "them", "then", "there", "these", "third", "those", "type", "types",
+    "use", "useful", "uses", "very", "well", "written", "year", "years",
 }
 
 def _has_keyword_match(query: str, text: str) -> bool:

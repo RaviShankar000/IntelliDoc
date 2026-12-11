@@ -333,10 +333,11 @@ python run_retrieval_eval.py      # writes ../RETRIEVAL_REPORT.md
 
 ### Automated tests
 
-There are 93 pytest tests covering ingestion and cleaning (including near-duplicates and bad files), retrieval, spelling correction, citations, the refusal behaviour, partial answers, the answer check against fake citations and numbers, two Streamlit sessions not sharing data, the benchmark scoring and so on. They run offline (no API key needed) against a temporary database:
+There are 94 pytest tests covering ingestion and cleaning (including near-duplicates and bad files), retrieval, spelling correction, citations, the refusal behaviour, partial answers, the answer check against fake citations and numbers, two Streamlit sessions not sharing data, the benchmark scoring and so on. They run offline (no API key needed) against a temporary database:
 
 ```bash
 cd backend
+pip install -r requirements-dev.txt   # requirements.txt + pytest
 python -m pytest -q
 ```
 
@@ -406,24 +407,26 @@ Only the files relevant to the assignment:
 IntelliDoc/
 ├── data/datasets/
 │   ├── university_faq.csv          # the dataset (37 raw rows → 35 after cleaning)
-│   └── university_faq.json         # same data as JSON
+│   └── university_faq.json         # the 35 cleaned rows as JSON (tested to load the same)
 ├── backend/
 │   ├── streamlit_app.py            # the Streamlit chatbot (UI)
 │   ├── run_dataset_test_report.py  # generates TEST_REPORT.md (uses the LLM)
 │   ├── run_retrieval_eval.py       # generates RETRIEVAL_REPORT.md (no LLM)
 │   ├── assets/streamlit_theme.css  # the UI styling
-│   ├── requirements.txt
+│   ├── requirements.txt            # app dependencies (requirements-dev.txt adds pytest)
 │   ├── .env.example
 │   ├── app/
 │   │   ├── ingestion/dataset_parser.py   # steps 1–2: load, clean, row → chunk
+│   │   ├── ingestion/loader.py           # one entry point for CSV/JSON/PDF uploads
 │   │   ├── retrieval/vector_store.py     # steps 3–5: embeddings + ChromaDB search
 │   │   ├── retrieval/bm25_search.py      # keyword search (hybrid mode)
 │   │   ├── retrieval/hybrid_rrf.py       # merges vector + keyword results
 │   │   ├── reranking/reranker.py         # cross-encoder reranking
 │   │   ├── rag/relevance_gate.py         # drops irrelevant rows / refuses early
 │   │   ├── rag/rag_pipeline.py           # Basic and Hybrid RAG pipelines
-│   │   ├── agents/langgraph_rag.py       # Agentic RAG (retry with rewritten query)
+│   │   ├── agents/agentic_rag.py         # Agentic RAG (retry with rewritten query)
 │   │   ├── llm/llm_client.py             # steps 6–7: prompt + Groq/Ollama/HF calls
+│   │   ├── rag/grounded_answer.py        # LLM call + answer check + refusal, shared by every mode
 │   │   ├── rag/answer_verifier.py        # checks the answer against the rows
 │   │   ├── evaluation/benchmark.py       # 21 labelled test questions + scoring
 │   │   └── evaluation/retrieval_benchmark.py  # 29 hard paraphrases for retrieval metrics
@@ -459,6 +462,7 @@ All the suggested bonus features are in the Streamlit app:
 - **Paraphrased questions missing the right row.** Questions like "how much refund if I withdraw 20 days early" don't share many words with the FAQ text. Reranking fixed the cases I found. When I later measured it properly ([RETRIEVAL_REPORT.md](RETRIEVAL_REPORT.md)), adding BM25 actually *hurt* on paraphrased questions and the reranker is what makes the hybrid pipeline work; see [section 7](#7-testing-and-results).
 - **Every Streamlit visitor shared one index.** When I tested with three browser windows at once, one visitor uploading a file changed what everyone else searched, and could even show them that file's contents. The models are now loaded once and shared, but each browser session has its own ChromaDB collection (idle ones are deleted after an hour). There's a test for it now.
 - **An answer check that didn't check much.** The first version let through fake citations like `[7]`, answers with no citations, and wrong amounts like $2,200 (it compared "2" and "200" separately). I rewrote it to validate citation numbers and compare whole numbers, and added tests that feed it fake answers.
+- **The same answer logic in four places.** Each retrieval mode had grown its own copy of "call the LLM, check the answer, refuse if it fails", and they had drifted apart (Agentic mode once had a weaker prompt, and Basic mode didn't check answers at all). It's now one function, `generate_grounded_answer()` in `rag/grounded_answer.py`, that every mode calls.
 - **Groq rate limits.** The free tier allows a limited number of tokens per minute, so running the full test report sometimes hit HTTP 429. The client now waits and retries as long as Groq asks, and the report marks any answer that didn't come from the LLM.
 - **Follow-up questions.** At first every short question was mixed with words from the previous one, so "When is the add/drop deadline?" after a library question also searched for "library". Now history is only used for real follow-ups ("what about Sunday?", "is it open on holidays?").
 - **Free hosting memory.** The FastAPI version needed ~505 MB with PyTorch, over the 512 MB free limit. I switched the hosted API to run the same two models through ONNX Runtime (~310 MB) and checked the scores still match.

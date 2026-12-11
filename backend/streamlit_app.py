@@ -41,9 +41,9 @@ _export_streamlit_secrets()
 from app.config import settings, configure_logging  # noqa: E402  (must follow the secrets export)
 
 configure_logging()
-from app.ingestion import parse_dataset, parse_pdf, DocumentChunker
+from app.ingestion import load_document
 from app.llm import AVAILABLE_LLM_OPTIONS
-from app.models.schemas import ChatRequest, ChunkingStrategy, RetrievalMode
+from app.models.schemas import ChatRequest, RetrievalMode
 from app.retrieval import VectorStore, BM25SearchEngine
 from app.rag import RAGPipeline, QueryTransformer
 from app.rag.small_talk import small_talk_reply
@@ -138,36 +138,17 @@ def index_source_file(
     vector_store: VectorStore,
     bm25_engine: BM25SearchEngine,
 ):
-    suffix = file_path.suffix.lower()
     vector_store.clear_all()
-
-    if suffix in {".csv", ".json"}:
-        chunks, stats, df = parse_dataset(
-            document_id=doc_id,
-            file_path=file_path,
-            display_name=display_name,
-        )
-        file_type = suffix.lstrip(".")
-    elif suffix == ".pdf":
-        parsed = parse_pdf(file_path, max_pages=50)
-        chunker = DocumentChunker(
-            chunk_size=settings.CHUNK_SIZE,
-            chunk_overlap=settings.CHUNK_OVERLAP,
-        )
-        chunks = chunker.chunk_document(doc_id, parsed, ChunkingStrategy.FIXED_SIZE)
-        stats = {
-            "raw_rows": parsed.total_pages,
-            "dropped_missing": 0,
-            "dropped_duplicates": 0,
-            "clean_rows": parsed.total_pages,
-            "columns": 1,
-        }
-        df = pd.DataFrame(
-            [{"page": c.page_number, "section": c.section_heading or "", "text": c.text} for c in chunks]
-        )
-        file_type = "pdf"
-    else:
-        raise ValueError("Unsupported file format. Please upload CSV, JSON, or PDF.")
+    loaded = load_document(file_path, doc_id, display_name)
+    chunks, df, file_type = loaded.chunks, loaded.preview, loaded.file_type
+    # PDFs have no row cleaning; show pages in the same "rows" summary.
+    stats = loaded.cleaning_stats or {
+        "raw_rows": loaded.total_units,
+        "dropped_missing": 0,
+        "dropped_duplicates": 0,
+        "clean_rows": loaded.total_units,
+        "columns": 1,
+    }
 
     vector_store.add_chunks(chunks)
     bm25_engine.index_chunks(chunks)
@@ -502,89 +483,69 @@ def main():
         work_col = st.container()
         pipe_col = None
 
-    if True:
-        with work_col:
-            if st.session_state.active_tab == "chat":
-                if not st.session_state.messages:
-                    st.markdown(
-                        '<div class="id-hero"><h1>How can I help you?</h1></div>',
-                        unsafe_allow_html=True,
-                    )
-                else:
-                    for msg in st.session_state.messages:
-                        if msg["role"] == "user":
-                            st.markdown(
-                                f'<div class="id-user-bubble"><div class="id-user-pill">{msg["content"]}</div></div>',
-                                unsafe_allow_html=True,
-                            )
-                        else:
-                            with st.chat_message("assistant"):
-                                render_assistant_message(msg["content"], msg.get("meta"))
-
-                if st.session_state.messages and not st.session_state.pipeline_open:
-                    main_left = "256px" if st.session_state.sidebar_open else "0px"
-                    st.markdown(
-                        f"<style>:root {{ --id-main-left: {main_left}; }}</style>"
-                        '<div class="id-bottom-dock-marker"></div><div class="id-bottom-fade"></div>',
-                        unsafe_allow_html=True,
-                    )
-
-                # Single prompt pill, as in the React app: + | Ask IntelliDoc | Mode v | (send)
-                b_plus, b_input, b_mode = st.columns([0.4, 4.85, 1.45], gap="small")
-                with b_plus:
-                    with st.popover(":material/add:", help="Attach CSV, JSON, or PDF"):
-                        uploaded = st.file_uploader(
-                            "Upload CSV, JSON, or PDF",
-                            type=["csv", "json", "pdf"],
-                            key="inline_uploader",
+    with work_col:
+        if st.session_state.active_tab == "chat":
+            if not st.session_state.messages:
+                st.markdown(
+                    '<div class="id-hero"><h1>How can I help you?</h1></div>',
+                    unsafe_allow_html=True,
+                )
+            else:
+                for msg in st.session_state.messages:
+                    if msg["role"] == "user":
+                        st.markdown(
+                            f'<div class="id-user-bubble"><div class="id-user-pill">{msg["content"]}</div></div>',
+                            unsafe_allow_html=True,
                         )
-                        if uploaded is not None and (
-                            not st.session_state.active_dataset
-                            or st.session_state.active_dataset["name"] != uploaded.name
-                        ):
-                            tmp_dir = Path(tempfile.mkdtemp(prefix="intellidoc_up_"))
-                            tmp_path = tmp_dir / uploaded.name
-                            tmp_path.write_bytes(uploaded.getvalue())
-                            indexed = None
-                            with st.spinner("Cleaning & indexing..."):
-                                try:
-                                    indexed = index_source_file(
-                                        tmp_path,
-                                        uploaded.name,
-                                        f"doc_{abs(hash(uploaded.name)) % 100000}",
-                                        vector_store,
-                                        bm25_engine,
-                                    )
-                                except ValueError as exc:  # parser messages are written for users
-                                    st.error(f"Could not use {uploaded.name}: {exc}")
-                                except Exception:
-                                    st.error(
-                                        f"Could not read {uploaded.name}. Please check that it is a valid, "
-                                        "non-empty CSV, JSON or PDF file."
-                                    )
-                            if indexed is not None:
-                                chunks, stats, df, ftype = indexed
-                                st.session_state.active_dataset = {
-                                    "name": uploaded.name,
-                                    "file_type": ftype,
-                                    "stats": stats,
-                                    "df": df,
-                                    "chunks": chunks,
-                                    "chunks_count": len(chunks),
-                                }
-                                st.session_state.messages = []
-                                st.rerun()
+                    else:
+                        with st.chat_message("assistant"):
+                            render_assistant_message(msg["content"], msg.get("meta"))
 
-                        if SAMPLE_DATASET.exists() and st.button("Reset to university_faq.csv", width="stretch"):
-                            chunks, stats, df, ftype = index_source_file(
-                                SAMPLE_DATASET,
-                                SAMPLE_DATASET.name,
-                                "doc_sample_faq",
-                                vector_store,
-                                bm25_engine,
-                            )
+            if st.session_state.messages and not st.session_state.pipeline_open:
+                main_left = "256px" if st.session_state.sidebar_open else "0px"
+                st.markdown(
+                    f"<style>:root {{ --id-main-left: {main_left}; }}</style>"
+                    '<div class="id-bottom-dock-marker"></div><div class="id-bottom-fade"></div>',
+                    unsafe_allow_html=True,
+                )
+
+            # Single prompt pill, as in the React app: + | Ask IntelliDoc | Mode v | (send)
+            b_plus, b_input, b_mode = st.columns([0.4, 4.85, 1.45], gap="small")
+            with b_plus:
+                with st.popover(":material/add:", help="Attach CSV, JSON, or PDF"):
+                    uploaded = st.file_uploader(
+                        "Upload CSV, JSON, or PDF",
+                        type=["csv", "json", "pdf"],
+                        key="inline_uploader",
+                    )
+                    if uploaded is not None and (
+                        not st.session_state.active_dataset
+                        or st.session_state.active_dataset["name"] != uploaded.name
+                    ):
+                        tmp_dir = Path(tempfile.mkdtemp(prefix="intellidoc_up_"))
+                        tmp_path = tmp_dir / uploaded.name
+                        tmp_path.write_bytes(uploaded.getvalue())
+                        indexed = None
+                        with st.spinner("Cleaning & indexing..."):
+                            try:
+                                indexed = index_source_file(
+                                    tmp_path,
+                                    uploaded.name,
+                                    f"doc_{abs(hash(uploaded.name)) % 100000}",
+                                    vector_store,
+                                    bm25_engine,
+                                )
+                            except ValueError as exc:  # parser messages are written for users
+                                st.error(f"Could not use {uploaded.name}: {exc}")
+                            except Exception:
+                                st.error(
+                                    f"Could not read {uploaded.name}. Please check that it is a valid, "
+                                    "non-empty CSV, JSON or PDF file."
+                                )
+                        if indexed is not None:
+                            chunks, stats, df, ftype = indexed
                             st.session_state.active_dataset = {
-                                "name": SAMPLE_DATASET.name,
+                                "name": uploaded.name,
                                 "file_type": ftype,
                                 "stats": stats,
                                 "df": df,
@@ -594,147 +555,219 @@ def main():
                             st.session_state.messages = []
                             st.rerun()
 
-                with b_input:
-                    prompt = st.chat_input("Ask IntelliDoc", max_chars=MAX_QUERY_CHARS)
-
-                with b_mode:
-                    chip_text = MODE_CHIP_LABELS.get(st.session_state.mode_val, "Hybrid RAG")
-                    with st.popover(chip_text, help="LLM Model, Pipeline Mode & Top-K"):
-                        llm_labels = ["Auto (Configured Env / Local Fallback)"] + [o["label"] for o in AVAILABLE_LLM_OPTIONS]
-                        cur_idx = llm_labels.index(st.session_state.llm_label) if st.session_state.llm_label in llm_labels else 0
-                        st.session_state.llm_label = st.selectbox("LLM Model", llm_labels, index=cur_idx)
-
-                        sel_opt = next((o for o in AVAILABLE_LLM_OPTIONS if o["label"] == st.session_state.llm_label), None)
-                        sel_prov = sel_opt["provider"] if sel_opt else None
-                        if sel_prov == "groq":
-                            gk = st.text_input(
-                                "Groq API Key", value="", type="password",
-                                placeholder="Using the server key from .env" if settings.GROQ_API_KEY else "Paste your key",
-                            )
-                            if gk:
-                                settings.GROQ_API_KEY = gk
-                        elif sel_prov == "huggingface":
-                            hk = st.text_input(
-                                "HF Token", value="", type="password",
-                                placeholder="Using the server key from .env" if settings.HF_API_KEY else "Paste your key",
-                            )
-                            if hk:
-                                settings.HF_API_KEY = hk
-                        elif sel_prov == "openrouter":
-                            ok = st.text_input(
-                                "OpenRouter Key", value="", type="password",
-                                placeholder="Using the server key from .env" if settings.OPENROUTER_API_KEY else "Paste your key",
-                            )
-                            if ok:
-                                settings.OPENROUTER_API_KEY = ok
-
-                        mode_options = ["advanced_rag", "basic_rag", "agentic_rag"]
-                        mode_names = {
-                            "advanced_rag": "Hybrid RAG (Vector + BM25 + Rerank)",
-                            "basic_rag": "Basic Vector RAG",
-                            "agentic_rag": "Agentic RAG (7-Node)",
+                    if SAMPLE_DATASET.exists() and st.button("Reset to university_faq.csv", width="stretch"):
+                        chunks, stats, df, ftype = index_source_file(
+                            SAMPLE_DATASET,
+                            SAMPLE_DATASET.name,
+                            "doc_sample_faq",
+                            vector_store,
+                            bm25_engine,
+                        )
+                        st.session_state.active_dataset = {
+                            "name": SAMPLE_DATASET.name,
+                            "file_type": ftype,
+                            "stats": stats,
+                            "df": df,
+                            "chunks": chunks,
+                            "chunks_count": len(chunks),
                         }
-                        st.session_state.mode_val = st.selectbox(
-                            "Pipeline Mode",
-                            mode_options,
-                            index=mode_options.index(st.session_state.mode_val),
-                            format_func=lambda x: mode_names[x],
-                        )
-                        st.session_state.top_k = st.slider(
-                            "Top-K Records",
-                            min_value=2,
-                            max_value=10,
-                            value=st.session_state.top_k,
-                        )
-
-                active_name = st.session_state.active_dataset["name"] if st.session_state.active_dataset else "no file"
-                st.markdown(
-                    f'<div class="id-status-line">Grounded on {active_name} • Top-{st.session_state.top_k} chunks</div>',
-                    unsafe_allow_html=True,
-                )
-
-                if prompt:
-                    if not st.session_state.active_dataset:
-                        st.warning("Attach a CSV, JSON, or PDF file using the + button first.")
-                    else:
-                        history_payload = [
-                            {"role": m["role"], "content": m["content"]}
-                            for m in st.session_state.messages[-6:]
-                        ]
-                        st.session_state.messages.append({"role": "user", "content": prompt})
-                        with st.spinner("Searching documents & generating grounded answer..."):
-                            try:
-                                resp = run_query(
-                                    query=prompt,
-                                    mode_value=st.session_state.mode_val,
-                                    top_k=st.session_state.top_k,
-                                    llm_provider=llm_provider,
-                                    llm_model=llm_model,
-                                    chat_history=history_payload,
-                                    rag_pipeline=rag_pipeline,
-                                    agentic_graph=agentic_graph,
-                                    active_doc_name=st.session_state.active_dataset["name"],
-                                )
-                            except Exception as exc:
-                                logging.getLogger("streamlit_app").warning(f"query failed: {exc!r}")
-                                st.session_state.messages.pop()  # drop the unanswered question
-                                st.error("Something went wrong while answering that question. Please try again.")
-                                st.stop()
-                        tech = resp.technical_details
-                        chunks_dump = [c.model_dump() for c in resp.retrieved_chunks]
-                        st.session_state.active_trace = {
-                            "chunks": len(chunks_dump),
-                            "latency_ms": tech.execution_time_ms,
-                            "model": f"{tech.llm_provider}: {tech.llm_model}" if tech.llm_provider else tech.llm_model,
-                        }
-                        st.session_state.messages.append(
-                            {
-                                "role": "assistant",
-                                "content": resp.answer,
-                                "meta": {
-                                    "grounding_status": resp.grounding_status,
-                                    "llm_provider": tech.llm_provider,
-                                    "llm_model": tech.llm_model,
-                                    "latency_ms": tech.execution_time_ms,
-                                    "citations": [c.model_dump() for c in resp.citations],
-                                    "chunks": chunks_dump,
-                                },
-                            }
-                        )
+                        st.session_state.messages = []
                         st.rerun()
 
-            elif st.session_state.active_tab == "documents":
-                st.subheader("Documents & Dataset Preview")
-                if st.session_state.active_dataset:
-                    ds = st.session_state.active_dataset
-                    s = ds["stats"]
-                    c1, c2, c3, c4 = st.columns(4)
-                    c1.metric("Raw Rows", s["raw_rows"])
-                    c2.metric("Missing Dropped", s["dropped_missing"])
-                    c3.metric("Duplicates Dropped", s["dropped_duplicates"])
-                    c4.metric("Clean Rows Indexed", s["clean_rows"])
-                    st.dataframe(ds["df"], width="stretch")
-                else:
-                    st.info("No dataset loaded.")
+            with b_input:
+                prompt = st.chat_input("Ask IntelliDoc", max_chars=MAX_QUERY_CHARS)
 
-            elif st.session_state.active_tab == "evaluate":
-                st.subheader("Evaluation & Strategy Comparison")
-                col_q, col_btn = st.columns([4, 1], vertical_alignment="bottom")
-                eval_q = col_q.text_input(
-                    "Compare strategies on a single question",
-                    value="What is the annual tuition fee for B.Tech programs?",
+            with b_mode:
+                chip_text = MODE_CHIP_LABELS.get(st.session_state.mode_val, "Hybrid RAG")
+                with st.popover(chip_text, help="LLM Model, Pipeline Mode & Top-K"):
+                    llm_labels = ["Auto (Configured Env / Local Fallback)"] + [o["label"] for o in AVAILABLE_LLM_OPTIONS]
+                    cur_idx = llm_labels.index(st.session_state.llm_label) if st.session_state.llm_label in llm_labels else 0
+                    st.session_state.llm_label = st.selectbox("LLM Model", llm_labels, index=cur_idx)
+
+                    sel_opt = next((o for o in AVAILABLE_LLM_OPTIONS if o["label"] == st.session_state.llm_label), None)
+                    sel_prov = sel_opt["provider"] if sel_opt else None
+                    if sel_prov == "groq":
+                        gk = st.text_input(
+                            "Groq API Key", value="", type="password",
+                            placeholder="Using the server key from .env" if settings.GROQ_API_KEY else "Paste your key",
+                        )
+                        if gk:
+                            settings.GROQ_API_KEY = gk
+                    elif sel_prov == "huggingface":
+                        hk = st.text_input(
+                            "HF Token", value="", type="password",
+                            placeholder="Using the server key from .env" if settings.HF_API_KEY else "Paste your key",
+                        )
+                        if hk:
+                            settings.HF_API_KEY = hk
+                    elif sel_prov == "openrouter":
+                        ok = st.text_input(
+                            "OpenRouter Key", value="", type="password",
+                            placeholder="Using the server key from .env" if settings.OPENROUTER_API_KEY else "Paste your key",
+                        )
+                        if ok:
+                            settings.OPENROUTER_API_KEY = ok
+
+                    mode_options = ["advanced_rag", "basic_rag", "agentic_rag"]
+                    mode_names = {
+                        "advanced_rag": "Hybrid RAG (Vector + BM25 + Rerank)",
+                        "basic_rag": "Basic Vector RAG",
+                        "agentic_rag": "Agentic RAG (multi-step)",
+                    }
+                    st.session_state.mode_val = st.selectbox(
+                        "Pipeline Mode",
+                        mode_options,
+                        index=mode_options.index(st.session_state.mode_val),
+                        format_func=lambda x: mode_names[x],
+                    )
+                    st.session_state.top_k = st.slider(
+                        "Top-K Records",
+                        min_value=2,
+                        max_value=10,
+                        value=st.session_state.top_k,
+                    )
+
+            active_name = st.session_state.active_dataset["name"] if st.session_state.active_dataset else "no file"
+            st.markdown(
+                f'<div class="id-status-line">Grounded on {active_name} • Top-{st.session_state.top_k} chunks</div>',
+                unsafe_allow_html=True,
+            )
+
+            if prompt:
+                if not st.session_state.active_dataset:
+                    st.warning("Attach a CSV, JSON, or PDF file using the + button first.")
+                else:
+                    history_payload = [
+                        {"role": m["role"], "content": m["content"]}
+                        for m in st.session_state.messages[-6:]
+                    ]
+                    st.session_state.messages.append({"role": "user", "content": prompt})
+                    with st.spinner("Searching documents & generating grounded answer..."):
+                        try:
+                            resp = run_query(
+                                query=prompt,
+                                mode_value=st.session_state.mode_val,
+                                top_k=st.session_state.top_k,
+                                llm_provider=llm_provider,
+                                llm_model=llm_model,
+                                chat_history=history_payload,
+                                rag_pipeline=rag_pipeline,
+                                agentic_graph=agentic_graph,
+                                active_doc_name=st.session_state.active_dataset["name"],
+                            )
+                        except Exception as exc:
+                            logging.getLogger("streamlit_app").warning(f"query failed: {exc!r}")
+                            st.session_state.messages.pop()  # drop the unanswered question
+                            st.error("Something went wrong while answering that question. Please try again.")
+                            st.stop()
+                    tech = resp.technical_details
+                    chunks_dump = [c.model_dump() for c in resp.retrieved_chunks]
+                    st.session_state.active_trace = {
+                        "chunks": len(chunks_dump),
+                        "latency_ms": tech.execution_time_ms,
+                        "model": f"{tech.llm_provider}: {tech.llm_model}" if tech.llm_provider else tech.llm_model,
+                    }
+                    st.session_state.messages.append(
+                        {
+                            "role": "assistant",
+                            "content": resp.answer,
+                            "meta": {
+                                "grounding_status": resp.grounding_status,
+                                "llm_provider": tech.llm_provider,
+                                "llm_model": tech.llm_model,
+                                "latency_ms": tech.execution_time_ms,
+                                "citations": [c.model_dump() for c in resp.citations],
+                                "chunks": chunks_dump,
+                            },
+                        }
+                    )
+                    st.rerun()
+
+        elif st.session_state.active_tab == "documents":
+            st.subheader("Documents & Dataset Preview")
+            if st.session_state.active_dataset:
+                ds = st.session_state.active_dataset
+                s = ds["stats"]
+                c1, c2, c3, c4 = st.columns(4)
+                c1.metric("Raw Rows", s["raw_rows"])
+                c2.metric("Missing Dropped", s["dropped_missing"])
+                c3.metric("Duplicates Dropped", s["dropped_duplicates"])
+                c4.metric("Clean Rows Indexed", s["clean_rows"])
+                st.dataframe(ds["df"], width="stretch")
+            else:
+                st.info("No dataset loaded.")
+
+        elif st.session_state.active_tab == "evaluate":
+            st.subheader("Evaluation & Strategy Comparison")
+            col_q, col_btn = st.columns([4, 1], vertical_alignment="bottom")
+            eval_q = col_q.text_input(
+                "Compare strategies on a single question",
+                value="What is the annual tuition fee for B.Tech programs?",
+            )
+            if col_btn.button("Compare Modes", key="compare_modes", width="stretch") and eval_q.strip():
+                cols = st.columns(3)
+                for idx, (mode_val, label) in enumerate(
+                    [
+                        ("basic_rag", "Basic Vector RAG"),
+                        ("advanced_rag", "Advanced Hybrid RAG"),
+                        ("agentic_rag", "Agentic RAG (multi-step)"),
+                    ]
+                ):
+                    res = run_query(
+                        query=eval_q.strip(),
+                        mode_value=mode_val,
+                        top_k=st.session_state.top_k,
+                        llm_provider=llm_provider,
+                        llm_model=llm_model,
+                        chat_history=None,
+                        rag_pipeline=rag_pipeline,
+                        agentic_graph=agentic_graph,
+                        active_doc_name=st.session_state.active_dataset["name"] if st.session_state.active_dataset else None,
+                    )
+                    top_sim = res.citations[0].similarity_score if res.citations else None
+                    with cols[idx]:
+                        st.markdown(f"**{label}**")
+                        st.caption(
+                            f"Grounding: `{res.grounding_status}` · "
+                            f"Latency: `{res.technical_details.execution_time_ms} ms` · "
+                            f"Top Sim: `{f'{top_sim:.3f}' if top_sim is not None else 'n/a'}`"
+                        )
+                        st.write(res.answer)
+
+            st.divider()
+            st.markdown(f"**{len(BENCHMARK_CASES)}-Question Labelled Benchmark (University FAQ)**")
+            st.caption(
+                "Each question is labelled with the FAQ row that holds the answer and the facts a correct answer must contain. "
+                "Retrieval hit rate = expected row reached the LLM; MRR = mean reciprocal rank of that row; "
+                "answer accuracy = all key facts present; refusal accuracy = out-of-dataset questions refused."
+            )
+            active_name = st.session_state.active_dataset["name"] if st.session_state.active_dataset else ""
+            if active_name != SAMPLE_DATASET.name:
+                st.warning(
+                    f"Currently loaded file is `{active_name}`. Reset to `university_faq.csv` via the `+` button in Chat to score the FAQ benchmark."
                 )
-                if col_btn.button("Compare Modes", key="compare_modes", width="stretch") and eval_q.strip():
-                    cols = st.columns(3)
-                    for idx, (mode_val, label) in enumerate(
-                        [
-                            ("basic_rag", "Basic Vector RAG"),
-                            ("advanced_rag", "Advanced Hybrid RAG"),
-                            ("agentic_rag", "Agentic 7-Node RAG"),
-                        ]
-                    ):
+            mode_labels = {
+                "basic_rag": "Basic RAG",
+                "advanced_rag": "Advanced RAG",
+                "agentic_rag": "Agentic RAG",
+            }
+            eval_modes = st.multiselect(
+                "Retrieval modes to evaluate",
+                options=list(mode_labels),
+                default=[st.session_state.mode_val] if st.session_state.mode_val in mode_labels else ["advanced_rag"],
+                format_func=lambda m: mode_labels[m],
+            )
+            if st.button("Run Benchmark", key="run_benchmark", disabled=not eval_modes):
+                summary_rows = []
+                detail = {}
+                progress = st.progress(0)
+                total = len(eval_modes) * len(BENCHMARK_CASES)
+                done = 0
+                for mode_val in eval_modes:
+                    rows = []
+                    for case in BENCHMARK_CASES:
                         res = run_query(
-                            query=eval_q.strip(),
+                            query=case["question"],
                             mode_value=mode_val,
                             top_k=st.session_state.top_k,
                             llm_provider=llm_provider,
@@ -742,95 +775,42 @@ def main():
                             chat_history=None,
                             rag_pipeline=rag_pipeline,
                             agentic_graph=agentic_graph,
-                            active_doc_name=st.session_state.active_dataset["name"] if st.session_state.active_dataset else None,
+                            active_doc_name=active_name or None,
                         )
-                        top_sim = res.citations[0].similarity_score if res.citations else None
-                        with cols[idx]:
-                            st.markdown(f"**{label}**")
-                            st.caption(
-                                f"Grounding: `{res.grounding_status}` · "
-                                f"Latency: `{res.technical_details.execution_time_ms} ms` · "
-                                f"Top Sim: `{f'{top_sim:.3f}' if top_sim is not None else 'n/a'}`"
-                            )
-                            st.write(res.answer)
+                        rows.append(score_response(case, res))
+                        done += 1
+                        progress.progress(done / total)
+                    s = summarize(rows)
+                    detail[mode_val] = rows
+                    summary_rows.append({
+                        "Mode": mode_labels[mode_val],
+                        "Retrieval Hit Rate": f"{s['retrieval_hit_rate']}%",
+                        "MRR": s["mrr"],
+                        "Answer Accuracy": f"{s['answer_accuracy']}%",
+                        "Refusal Accuracy": f"{s['refusal_accuracy']}%",
+                        "Correctly Grounded": f"{s['grounded_correctly']}/{s['questions']}",
+                        "Avg Latency (ms)": s["avg_latency_ms"],
+                    })
 
-                st.divider()
-                st.markdown(f"**{len(BENCHMARK_CASES)}-Question Labelled Benchmark (University FAQ)**")
-                st.caption(
-                    "Each question is labelled with the FAQ row that holds the answer and the facts a correct answer must contain. "
-                    "Retrieval hit rate = expected row reached the LLM; MRR = mean reciprocal rank of that row; "
-                    "answer accuracy = all key facts present; refusal accuracy = out-of-dataset questions refused."
-                )
-                active_name = st.session_state.active_dataset["name"] if st.session_state.active_dataset else ""
-                if active_name != SAMPLE_DATASET.name:
-                    st.warning(
-                        f"Currently loaded file is `{active_name}`. Reset to `university_faq.csv` via the `+` button in Chat to score the FAQ benchmark."
-                    )
-                mode_labels = {
-                    "basic_rag": "Basic RAG",
-                    "advanced_rag": "Advanced RAG",
-                    "agentic_rag": "Agentic RAG",
-                }
-                eval_modes = st.multiselect(
-                    "Retrieval modes to evaluate",
-                    options=list(mode_labels),
-                    default=[st.session_state.mode_val] if st.session_state.mode_val in mode_labels else ["advanced_rag"],
-                    format_func=lambda m: mode_labels[m],
-                )
-                if st.button("Run Benchmark", key="run_benchmark", disabled=not eval_modes):
-                    summary_rows = []
-                    detail = {}
-                    progress = st.progress(0)
-                    total = len(eval_modes) * len(BENCHMARK_CASES)
-                    done = 0
-                    for mode_val in eval_modes:
-                        rows = []
-                        for case in BENCHMARK_CASES:
-                            res = run_query(
-                                query=case["question"],
-                                mode_value=mode_val,
-                                top_k=st.session_state.top_k,
-                                llm_provider=llm_provider,
-                                llm_model=llm_model,
-                                chat_history=None,
-                                rag_pipeline=rag_pipeline,
-                                agentic_graph=agentic_graph,
-                                active_doc_name=active_name or None,
-                            )
-                            rows.append(score_response(case, res))
-                            done += 1
-                            progress.progress(done / total)
-                        s = summarize(rows)
-                        detail[mode_val] = rows
-                        summary_rows.append({
-                            "Mode": mode_labels[mode_val],
-                            "Retrieval Hit Rate": f"{s['retrieval_hit_rate']}%",
-                            "MRR": s["mrr"],
-                            "Answer Accuracy": f"{s['answer_accuracy']}%",
-                            "Refusal Accuracy": f"{s['refusal_accuracy']}%",
-                            "Correctly Grounded": f"{s['grounded_correctly']}/{s['questions']}",
-                            "Avg Latency (ms)": s["avg_latency_ms"],
-                        })
+                first = summarize(detail[eval_modes[0]])
+                m1, m2, m3, m4 = st.columns(4)
+                m1.metric("Retrieval Hit Rate", f"{first['retrieval_hit_rate']}%")
+                m2.metric("Answer Accuracy", f"{first['answer_accuracy']}%")
+                m3.metric("Refusal Accuracy", f"{first['refusal_accuracy']}%")
+                m4.metric("Correctly Grounded", f"{first['grounded_correctly']}/{first['questions']}")
+                if len(eval_modes) > 1:
+                    st.markdown("**Mode comparison**")
+                st.dataframe(pd.DataFrame(summary_rows), width="stretch", hide_index=True)
+                for mode_val in eval_modes:
+                    with st.expander(f"Per-question results — {mode_labels[mode_val]}", expanded=len(eval_modes) == 1):
+                        df_rows = pd.DataFrame(detail[mode_val])
+                        for col in ("Retrieval Correct", "Answer Correct", "Grounded Correctly"):
+                            df_rows[col] = df_rows[col].map(lambda v: "Yes" if v else "No")
+                        st.dataframe(df_rows, width="stretch", hide_index=True)
 
-                    first = summarize(detail[eval_modes[0]])
-                    m1, m2, m3, m4 = st.columns(4)
-                    m1.metric("Retrieval Hit Rate", f"{first['retrieval_hit_rate']}%")
-                    m2.metric("Answer Accuracy", f"{first['answer_accuracy']}%")
-                    m3.metric("Refusal Accuracy", f"{first['refusal_accuracy']}%")
-                    m4.metric("Correctly Grounded", f"{first['grounded_correctly']}/{first['questions']}")
-                    if len(eval_modes) > 1:
-                        st.markdown("**Mode comparison**")
-                    st.dataframe(pd.DataFrame(summary_rows), width="stretch", hide_index=True)
-                    for mode_val in eval_modes:
-                        with st.expander(f"Per-question results — {mode_labels[mode_val]}", expanded=len(eval_modes) == 1):
-                            df_rows = pd.DataFrame(detail[mode_val])
-                            for col in ("Retrieval Correct", "Answer Correct", "Grounded Correctly"):
-                                df_rows[col] = df_rows[col].map(lambda v: "Yes" if v else "No")
-                            st.dataframe(df_rows, width="stretch", hide_index=True)
-
-        if pipe_col is not None:
-            with pipe_col:
-                render_pipeline_drawer(st.session_state.active_trace)
+    if pipe_col is not None:
+        with pipe_col:
+            render_pipeline_drawer(st.session_state.active_trace)
 
 
 if __name__ == "__main__":

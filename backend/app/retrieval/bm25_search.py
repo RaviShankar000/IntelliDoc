@@ -43,10 +43,6 @@ class BM25SearchEngine:
     def tokenized_corpus(self) -> List[List[str]]:
         return self._snapshot[1]
 
-    @property
-    def _bm25_instance(self):
-        return self._snapshot[2]
-
     def tokenize(self, text: str) -> List[str]:
         return tokenize(text)
 

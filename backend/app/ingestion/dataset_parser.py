@@ -2,7 +2,7 @@ import csv
 import json
 import re
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Dict, List, Tuple
 import pandas as pd
 
 from app.models.schemas import DocumentChunk

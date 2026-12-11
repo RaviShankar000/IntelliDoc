@@ -2,7 +2,6 @@ import re
 import threading
 from typing import List, Optional, Set
 from app.models.schemas import DocumentChunk
-from app.config import settings
 import logging
 logger = logging.getLogger(__name__)
 

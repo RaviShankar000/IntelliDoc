@@ -1,7 +1,5 @@
-import uuid
-import datetime
 import re
-from typing import List, Optional, Tuple
+from typing import List, Tuple
 from app.ingestion.pdf_parser import ParsedDocument
 from app.models.schemas import DocumentChunk, ChunkingStrategy
 
@@ -187,16 +185,3 @@ class DocumentChunker:
 
         return chunks if chunks else self._chunk_fixed_recursive(document_id, parsed_doc)
 
-    def _split_text_by_length(self, text: str, max_size: int, overlap: int) -> List[str]:
-        parts = []
-        start = 0
-        text_len = len(text)
-
-        while start < text_len:
-            end = min(start + max_size, text_len)
-            parts.append(text[start:end])
-            if end == text_len:
-                break
-            start += (max_size - overlap)
-
-        return parts

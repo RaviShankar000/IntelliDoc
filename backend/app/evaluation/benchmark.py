@@ -18,6 +18,7 @@ import re
 from typing import Dict, List, Optional
 
 from app.llm import EXACT_REFUSAL_MESSAGE
+from app.rag.answer_verifier import is_refusal, says_information_missing
 
 BENCHMARK_CASES: List[Dict] = [
     {"type": "Factual", "question": "What is the regular application deadline for Fall undergraduate admissions?",
@@ -85,25 +86,9 @@ def _normalize(text: str) -> str:
     return re.sub(r"(?<=\d),(?=\d{3})", "", text)
 
 
-def is_refusal(answer: str) -> bool:
-    return "could not find this information" in (answer or "").lower()
-
-
 def _row_id(chunk) -> Optional[str]:
     rd = getattr(chunk, "row_data", None) or {}
     return rd.get("id") or rd.get("ID")
-
-
-_MISSING_PHRASES = (
-    "could not find", "not provided", "not mention", "not included", "not available", "no information",
-    "not specified", "not listed", "not covered", "does not contain", "doesn't contain", "does not include",
-    "doesn't include", "does not specify", "doesn't specify", "not in the", "isn't in the", "no details",
-)
-
-
-def flags_missing(answer: str) -> bool:
-    low = (answer or "").lower().replace("\u2019", "'")
-    return any(p in low for p in _MISSING_PHRASES)
 
 
 def _numbers(text: str) -> set:
@@ -120,7 +105,7 @@ def score_response(case: Dict, response) -> Dict:
     """Scores one ChatResponse against its benchmark case."""
     answer = response.answer or ""
     refused = is_refusal(answer)
-    flagged = flags_missing(answer)
+    flagged = says_information_missing(answer)
     retrieved_ids = [_row_id(c) for c in response.retrieved_chunks]
     expect = expectation(case)
     missing: List[str] = []

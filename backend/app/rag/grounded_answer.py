@@ -1,26 +1,97 @@
 """
-Shared tail of every retrieval mode: relevance gate -> grounded generation -> verification.
+The part every retrieval mode shares once it has picked its evidence:
+call the LLM with only that evidence, check the answer, and refuse if the
+answer can't be traced back to the evidence.
 
-Basic/Advanced/Agentic RAG implement these steps inline; Structure-Aware and RLM
-modes select candidates differently and then hand off here, so every mode gets
-the same hallucination safeguards and LLM options.
+Keeping this in one place means a fix to the refusal or verification rules
+applies to Basic, Hybrid, Agentic, Structure-Aware and RLM mode alike.
 """
 import time
-from typing import List, Optional
-from app.llm.llm_client import FALLBACK_PROVIDER, FALLBACK_STATUS
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional
+
+from app.llm.llm_client import FALLBACK_PROVIDER, FALLBACK_STATUS, SKIPPED_LLM_MODEL
 from app.models.schemas import (
     ChatRequest,
     ChatResponse,
+    Citation,
     DocumentChunk,
     RetrievalMode,
     RetrievalTraceStep,
     TechnicalDetails,
 )
-from app.rag.relevance_gate import select_relevant_evidence, insufficient_answer
 from app.rag.answer_verifier import AnswerVerifier
+from app.rag.relevance_gate import insufficient_answer, select_relevant_evidence
 from app.reranking import get_shared_reranker
 
 _verifier = AnswerVerifier()
+
+
+@dataclass
+class GroundedAnswer:
+    answer: str
+    citations: List[Citation]
+    evidence: List[DocumentChunk]  # rows shown as sources (empty when refused)
+    status: str
+    verification: Dict[str, Any] = field(default_factory=dict)
+    llm_model: str = SKIPPED_LLM_MODEL
+    llm_provider: Optional[str] = None
+
+
+def generate_grounded_answer(
+    query: str,
+    evidence: List[DocumentChunk],
+    request: ChatRequest,
+    llm_client,
+    system_instruction: Optional[str] = None,
+) -> GroundedAnswer:
+    """Answer `query` from `evidence` only, or return the refusal.
+
+    - no evidence: refuse without calling the LLM;
+    - answer fails verification (fake/missing citation, wrong document, or the LLM
+      itself refused): replace it with the exact refusal sentence;
+    - LLM unavailable (offline fallback): keep the rows but label them unverified.
+    """
+    if not evidence:
+        return GroundedAnswer(
+            answer=insufficient_answer(query),
+            citations=[],
+            evidence=[],
+            status="Insufficient Evidence",
+            verification={"status": "Insufficient Evidence", "grounded": False,
+                          "reason": "No retrieved row passed the relevance gate."},
+        )
+
+    answer, citations = llm_client.generate_answer(
+        query=query,
+        context_chunks=evidence,
+        system_instruction=system_instruction,
+        llm_provider=request.llm_provider,
+        llm_model=request.llm_model,
+        chat_history=request.chat_history,
+    )
+    verification = _verifier.verify_answer(
+        query=query,
+        answer=answer,
+        retrieved_chunks=evidence,
+        citations=citations,
+        requested_document_ids=request.document_ids,
+    )
+    status = verification["status"]
+    if not verification["grounded"]:
+        answer, citations, evidence, status = insufficient_answer(query), [], [], "Insufficient Evidence"
+    elif llm_client.last_used_provider == FALLBACK_PROVIDER:
+        status = FALLBACK_STATUS
+
+    return GroundedAnswer(
+        answer=answer,
+        citations=citations,
+        evidence=evidence,
+        status=status,
+        verification=verification,
+        llm_model=llm_client.last_used_model,
+        llm_provider=llm_client.last_used_provider,
+    )
 
 
 def answer_from_candidates(
@@ -33,6 +104,8 @@ def answer_from_candidates(
     system_instruction: Optional[str] = None,
     top_k: int = 5,
 ) -> ChatResponse:
+    """Rerank + relevance gate + grounded answer, for modes that pick candidates
+    their own way (Structure-Aware, RLM)."""
     reranker = get_shared_reranker()
 
     def _step(title: str, description: str, detail: dict) -> None:
@@ -48,48 +121,23 @@ def answer_from_candidates(
         {"candidates": len(candidates), "accepted": len(relevant)},
     )
 
-    if not relevant:
-        answer, citations, model, provider = insufficient_answer(request.query), [], "(skipped: no relevant evidence)", None
-        ver = {"status": "Insufficient Evidence", "grounded": False, "reason": "No candidate passed the relevance gate."}
-    else:
-        answer, citations = llm_client.generate_answer(
-            query=request.query,
-            context_chunks=relevant,
-            system_instruction=system_instruction,
-            llm_provider=request.llm_provider,
-            llm_model=request.llm_model,
-            chat_history=request.chat_history,
-        )
-        model, provider = llm_client.last_used_model, llm_client.last_used_provider
-        ver = _verifier.verify_answer(
-            query=request.query,
-            answer=answer,
-            retrieved_chunks=relevant,
-            citations=citations,
-            requested_document_ids=request.document_ids,
-        )
-        if not ver["grounded"]:
-            answer, citations, relevant = insufficient_answer(request.query), [], []
-            ver = {**ver, "status": "Insufficient Evidence"}
-
-    if provider == FALLBACK_PROVIDER and citations:
-        ver = {**ver, "status": FALLBACK_STATUS}
-    _step("Source Grounding Verification", f"Verification Status: {ver['status']}.", ver)
+    result = generate_grounded_answer(request.query, relevant, request, llm_client, system_instruction)
+    _step("Source Grounding Verification", f"Verification Status: {result.status}.", result.verification)
 
     return ChatResponse(
         query=request.query,
-        answer=answer,
+        answer=result.answer,
         retrieval_mode=mode,
-        citations=citations,
-        retrieved_chunks=relevant,
+        citations=result.citations,
+        retrieved_chunks=result.evidence,
         technical_details=TechnicalDetails(
             user_query=request.query,
             reranked_top_count=len(relevant),
-            llm_model=model,
-            llm_provider=provider,
-            verification_status=ver["status"],
+            llm_model=result.llm_model,
+            llm_provider=result.llm_provider,
+            verification_status=result.status,
             trace_steps=trace_steps,
             execution_time_ms=round((time.time() - start_time) * 1000, 2),
         ),
-        grounding_status=ver["status"],
+        grounding_status=result.status,
     )

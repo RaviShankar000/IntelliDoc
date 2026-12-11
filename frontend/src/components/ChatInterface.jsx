@@ -207,7 +207,7 @@ export default function ChatInterface() {
               >
                 <option value="advanced_rag">Hybrid RAG (Vector + BM25 + Rerank)</option>
                 <option value="basic_rag">Basic Vector RAG</option>
-                <option value="agentic_rag">Agentic RAG (7-Node)</option>
+                <option value="agentic_rag">Agentic RAG (multi-step)</option>
               </select>
             </div>
 

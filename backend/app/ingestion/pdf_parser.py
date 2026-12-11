@@ -1,7 +1,7 @@
 import re
 import fitz  # PyMuPDF
 from pathlib import Path
-from typing import List, Dict, Any, Tuple
+from typing import List, Dict, Any
 
 class ParsedPage:
     def __init__(self, page_number: int, text: str, headings: List[str]):

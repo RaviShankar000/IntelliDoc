@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { fetchDocuments, fetchBackendHealth, fetchLLMModels } from '../services/api';
 
 const AppContext = createContext();
@@ -78,7 +78,16 @@ export function AppProvider({ children }) {
     setActiveTab('chat');
   };
 
+  // The mount effect below runs once, but its 15 s health check must call the
+  // latest reloadDocuments (it reads the current selectedDocId), not the copy
+  // from the first render.
+  const reloadDocumentsRef = useRef(reloadDocuments);
   useEffect(() => {
+    reloadDocumentsRef.current = reloadDocuments;
+  });
+
+  useEffect(() => {
+    const reloadDocuments = () => reloadDocumentsRef.current();
     reloadDocuments();
     fetchLLMModels()
       .then((data) => {

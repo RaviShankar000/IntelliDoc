@@ -1,6 +1,6 @@
 import time
 import re
-from typing import List, Dict, Any, Optional, TypedDict
+from typing import List, Dict, Optional, TypedDict
 from app.models.schemas import (
     RetrievalMode,
     ChatRequest,
@@ -14,12 +14,12 @@ from app.retrieval import VectorStore, BM25SearchEngine, reciprocal_rank_fusion,
 from app.reranking import get_shared_reranker
 from app.retrieval.bm25_search import tokenize
 from app.config import settings
-from app.rag.answer_verifier import AnswerVerifier
 from app.rag.relevance_gate import select_relevant_evidence, CE_ABSOLUTE_ACCEPT
-from app.llm import LLMClient, EXACT_REFUSAL_MESSAGE
-from app.llm.llm_client import FALLBACK_PROVIDER, FALLBACK_STATUS
+from app.llm import LLMClient
+from app.llm.llm_client import FALLBACK_STATUS
+from app.rag.grounded_answer import generate_grounded_answer
 
-# Define LangGraph Agent State
+# State passed between the agent's steps
 class AgentState(TypedDict):
     user_query: str
     transformed_query: str
@@ -36,6 +36,7 @@ class AgentState(TypedDict):
     trace_steps: List[RetrievalTraceStep]
     document_ids: Optional[List[str]]
     user_scoped: bool
+    request: ChatRequest
     llm_provider: Optional[str]
     llm_model: Optional[str]
     chat_history: Optional[List[Dict[str, str]]]
@@ -50,12 +51,11 @@ class AgenticRAGGraph:
         self.bm25_engine = bm25_engine
         self.reranker = get_shared_reranker()
         self.compressor = ContextCompressor()
-        self.verifier = AnswerVerifier()
         self.llm_client = LLMClient()
 
     def run(self, request: ChatRequest) -> ChatResponse:
         """
-        Executes the agentic workflow (LangGraph-style state machine, implemented without the langgraph package).
+        Runs the agentic workflow: a small state machine written by hand (no agent framework).
         """
         start_time = time.time()
         self.llm_client.reset_usage()
@@ -80,6 +80,7 @@ class AgenticRAGGraph:
             "trace_steps": [],
             "document_ids": request.document_ids,
             "user_scoped": request.user_scoped,
+            "request": request,
             "llm_provider": request.llm_provider,
             "llm_model": request.llm_model,
             "chat_history": request.chat_history,
@@ -113,11 +114,8 @@ class AgenticRAGGraph:
         # Step 4: Context Compression Node
         state = self._node_compress_context(state)
 
-        # Step 5: Generate Answer Node
-        state = self._node_generate_answer(state)
-
-        # Step 6: Verify Answer Node
-        state = self._node_verify_answer(state)
+        # Step 5: Grounded answer + verification
+        state = self._node_answer(state)
 
         elapsed_ms = round((time.time() - start_time) * 1000, 2)
 
@@ -291,56 +289,19 @@ class AgenticRAGGraph:
         ))
         return state
 
-    def _node_generate_answer(self, state: AgentState) -> AgentState:
-        ans, citations = self.llm_client.generate_answer(
-            query=state["user_query"],
-            context_chunks=state["compressed_context"],
-            # Same grounding prompt as the other modes (llm_client.generate_answer).
-            llm_provider=state.get("llm_provider"),
-            llm_model=state.get("llm_model"),
-            chat_history=state.get("chat_history"),
+    def _node_answer(self, state: AgentState) -> AgentState:
+        """Grounded answer from the compressed evidence, verified (shared with every mode)."""
+        result = generate_grounded_answer(
+            state["user_query"], state["compressed_context"], state["request"], self.llm_client
         )
-        state["answer"] = ans
-        state["citations"] = citations
+        state["answer"] = result.answer
+        state["citations"] = result.citations
+        state["compressed_context"] = result.evidence
+        state["verification_status"] = result.status
         state["trace_steps"].append(RetrievalTraceStep(
             step_number=len(state["trace_steps"]) + 1,
-            title="Agent: Agent Synthesis",
-            description=f"Generated multi-evidence answer with {len(citations)} citations.",
-            detail={"citations_count": len(citations)}
-        ))
-        return state
-
-    def _node_verify_answer(self, state: AgentState) -> AgentState:
-        ver = self.verifier.verify_answer(
-            query=state["user_query"],
-            answer=state["answer"],
-            retrieved_chunks=state["compressed_context"],
-            citations=state["citations"],
-            requested_document_ids=state["document_ids"]
-        )
-        if not ver["grounded"] and ("Contaminated" in ver["status"] or "Rejected" in ver["status"]):
-            state["answer"] = EXACT_REFUSAL_MESSAGE
-            state["citations"] = []
-            state["compressed_context"] = []
-            ver = {**ver, "status": "Insufficient Evidence"}
-
-        # Safeguard: if answer indicates insufficient evidence, clear citations list
-        ans_lower = state["answer"].lower()
-        says_missing = any(p in ans_lower for p in (
-            "could not find", "couldn't find enough information", "do not provide enough information",
-            "do not contain enough relevant information", "insufficient evidence",
-        ))
-        cites_sources = re.search(r"\[\d+\]|【\d+", state["answer"]) is not None
-        if says_missing and not cites_sources:  # partial answers keep their sources
-            state["citations"] = []
-
-        state["verification_status"] = ver["status"]
-        if self.llm_client.last_used_provider == FALLBACK_PROVIDER and state["citations"]:
-            state["verification_status"] = FALLBACK_STATUS
-        state["trace_steps"].append(RetrievalTraceStep(
-            step_number=len(state["trace_steps"]) + 1,
-            title="Agent: Claim Verification",
-            description=f"Verification result: {ver['status']}.",
-            detail=ver
+            title="Agent: Grounded Answer + Verification",
+            description=f"{result.llm_provider or 'No LLM call'} ({result.llm_model}); status: {result.status}.",
+            detail=result.verification,
         ))
         return state

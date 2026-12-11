@@ -48,9 +48,8 @@ class Settings(BaseModel):
     
     # Embedding Configuration
     EMBEDDING_MODEL: str = Field(default_factory=lambda: os.getenv("EMBEDDING_MODEL", "all-MiniLM-L6-v2"))
-    EMBEDDING_PROVIDER: str = Field(default_factory=lambda: os.getenv("EMBEDDING_PROVIDER", "sentence-transformers"))
     
-    # Data Storage Paths (Configurable for Railway persistent volumes)
+    # Data storage paths (point these at a mounted disk in production)
     CHROMA_PERSIST_DIR: Path = Field(
         default_factory=lambda: Path(os.getenv("CHROMA_PERSIST_DIR", str(DATA_DIR / "chroma")))
     )
@@ -61,9 +60,6 @@ class Settings(BaseModel):
     # Chunking & Retrieval Parameters
     CHUNK_SIZE: int = Field(default_factory=lambda: int(os.getenv("CHUNK_SIZE", "600")))
     CHUNK_OVERLAP: int = Field(default_factory=lambda: int(os.getenv("CHUNK_OVERLAP", "100")))
-    DEFAULT_TOP_K: int = Field(default_factory=lambda: int(os.getenv("DEFAULT_TOP_K", "20")))
-    RERANK_TOP_K: int = Field(default_factory=lambda: int(os.getenv("RERANK_TOP_K", "5")))
-    HYBRID_ALPHA: float = Field(default_factory=lambda: float(os.getenv("HYBRID_ALPHA", "0.5")))
     MAX_AGENT_ITERATIONS: int = Field(default_factory=lambda: int(os.getenv("MAX_AGENT_ITERATIONS", "3")))
     
     # Document TTL and Inactivity Cleanup Settings

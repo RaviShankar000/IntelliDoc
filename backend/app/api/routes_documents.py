@@ -10,7 +10,7 @@ from typing import List, Dict, Optional, Tuple
 from fastapi import APIRouter, UploadFile, File, HTTPException, Header
 from app.config import settings
 from app.models.schemas import DocumentMetadata, DocumentChunk, ChunkingStrategy, DocumentHierarchy
-from app.ingestion import parse_pdf, DocumentChunker, parse_dataset
+from app.ingestion import parse_pdf, load_document, SUPPORTED_EXTENSIONS
 from app.retrieval import VectorStore, BM25SearchEngine
 from app.pageindex import StructureAwareRetriever
 import logging
@@ -18,7 +18,6 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/documents", tags=["Documents"])
 
-SUPPORTED_EXTENSIONS = {".pdf", ".csv", ".json"}
 SAMPLE_DATASET_PATH = Path(__file__).resolve().parent.parent.parent.parent / "data" / "datasets" / "university_faq.csv"
 SAMPLE_DOC_ID = "doc_sample_faq"
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
@@ -81,8 +80,6 @@ bm25_engine = BM25SearchEngine()
 structure_retriever = StructureAwareRetriever()
 
 
-def get_registered_documents() -> List[DocumentMetadata]:
-    return list(DOCUMENT_REGISTRY.values())
 
 
 def visible_documents(session_id: Optional[str], indexed_only: bool = False) -> Dict[str, DocumentMetadata]:
@@ -164,30 +161,9 @@ def ingest_file_sync(
     require_registered: bool = False,
 ) -> DocumentMetadata:
     """Parses, cleans, chunks, and indexes a PDF, CSV, or JSON file synchronously."""
-    suffix = file_path.suffix.lower()
-    if suffix == ".pdf":
-        parsed = parse_pdf(file_path, max_pages=50)
-        chunker = DocumentChunker(
-            chunk_size=settings.CHUNK_SIZE,
-            chunk_overlap=settings.CHUNK_OVERLAP,
-        )
-        chunks = chunker.chunk_document(doc_id, parsed, ChunkingStrategy.FIXED_SIZE)
-        # Cite the user's file name, not the internal "doc_xxxxxxxx_" storage name
-        for c in chunks:
-            c.document_name = original_name
-        total_units = parsed.total_pages
-        file_type = "pdf"
-        cleaning_stats = None
-    elif suffix in {".csv", ".json"}:
-        chunks, cleaning_stats, _ = parse_dataset(
-            document_id=doc_id,
-            file_path=file_path,
-            display_name=original_name,
-        )
-        total_units = cleaning_stats["clean_rows"]
-        file_type = suffix.lstrip(".")
-    else:
-        raise ValueError(f"Unsupported file type '{suffix}'. Allowed: .pdf, .csv, .json")
+    loaded = load_document(file_path, doc_id, original_name)
+    chunks, total_units, file_type = loaded.chunks, loaded.total_units, loaded.file_type
+    cleaning_stats = loaded.cleaning_stats
 
     # Chunk IDs are deterministic, so on restart the vectors already in Chroma
     # can be reused instead of re-embedding the whole upload directory.

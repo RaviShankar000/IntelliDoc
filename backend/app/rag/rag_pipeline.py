@@ -1,5 +1,5 @@
 import time
-from typing import List, Optional
+from typing import List
 from app.models.schemas import (
     RetrievalMode,
     ChatRequest,
@@ -11,10 +11,9 @@ from app.models.schemas import (
 from app.retrieval import VectorStore, BM25SearchEngine, reciprocal_rank_fusion, ContextCompressor
 from app.reranking import get_shared_reranker
 from app.rag.query_transformer import QueryTransformer
-from app.rag.answer_verifier import AnswerVerifier
-from app.rag.relevance_gate import select_relevant_evidence, insufficient_answer, is_refusal_only
+from app.rag.relevance_gate import select_relevant_evidence
+from app.rag.grounded_answer import generate_grounded_answer
 from app.llm import LLMClient
-from app.llm.llm_client import FALLBACK_PROVIDER, FALLBACK_STATUS
 from app.config import settings
 import logging
 logger = logging.getLogger(__name__)
@@ -57,7 +56,6 @@ class RAGPipeline:
         self.query_transformer = QueryTransformer()
         self.reranker = get_shared_reranker()
         self.compressor = ContextCompressor()
-        self.verifier = AnswerVerifier()
         self.llm_client = LLMClient()
 
     def _with_spelling_fixed(self, request: ChatRequest) -> ChatRequest:
@@ -77,7 +75,6 @@ class RAGPipeline:
         trace_steps: List[RetrievalTraceStep] = []
 
         # Step 1: Vector Search
-        step_start = time.time()
         vector_chunks = self.vector_store.search(
             query=request.query,
             top_k=request.top_k,
@@ -105,67 +102,31 @@ class RAGPipeline:
         )
         relevant_chunks = _deduplicate_chunks(relevant_chunks)
 
-        if not relevant_chunks:
-            elapsed_ms = round((time.time() - start_time) * 1000, 2)
-            return ChatResponse(
-                query=request.query,
-                answer=insufficient_answer(request.query),
-                retrieval_mode=RetrievalMode.BASIC_RAG,
-                citations=[],
-                retrieved_chunks=[],
-                technical_details=TechnicalDetails(
-                    user_query=request.query,
-                    vector_candidates_count=len(vector_chunks),
-                    llm_model="(skipped: no relevant evidence)",
-                    verification_status="Insufficient Evidence",
-                    trace_steps=trace_steps,
-                    execution_time_ms=elapsed_ms
-                ),
-                grounding_status="Insufficient Evidence"
-            )
-
-        # Step 2: Answer Generation (relevant evidence only)
-        answer_text, citations = self.llm_client.generate_answer(
-            query=request.query,
-            context_chunks=relevant_chunks,
-            llm_provider=request.llm_provider,
-            llm_model=request.llm_model,
-            chat_history=request.chat_history,
-        )
+        # Step 2: answer from the relevant rows only (or refuse), then verify
+        result = generate_grounded_answer(request.query, relevant_chunks, request, self.llm_client)
         trace_steps.append(RetrievalTraceStep(
             step_number=2,
-            title="LLM Answer Generation",
-            description=f"Generated response using {self.llm_client.last_used_provider} ({self.llm_client.last_used_model}).",
-            detail={"citations_count": len(citations)}
+            title="Grounded Answer + Verification",
+            description=f"{result.llm_provider or 'No LLM call'} ({result.llm_model}); status: {result.status}.",
+            detail=result.verification,
         ))
-
-        grounding_status = "Supported"
-        if self.llm_client.last_used_provider == FALLBACK_PROVIDER and not is_refusal_only(answer_text):
-            grounding_status = FALLBACK_STATUS
-        if is_refusal_only(answer_text):
-            # The LLM looked at the rows and found nothing usable: don't show them as sources.
-            citations, relevant_chunks, grounding_status = [], [], "Insufficient Evidence"
-
-        elapsed_ms = round((time.time() - start_time) * 1000, 2)
-
-        tech_details = TechnicalDetails(
-            user_query=request.query,
-            vector_candidates_count=len(vector_chunks),
-            llm_model=self.llm_client.last_used_model,
-            llm_provider=self.llm_client.last_used_provider,
-            verification_status=grounding_status,
-            trace_steps=trace_steps,
-            execution_time_ms=elapsed_ms
-        )
 
         return ChatResponse(
             query=request.query,
-            answer=answer_text,
+            answer=result.answer,
             retrieval_mode=RetrievalMode.BASIC_RAG,
-            citations=citations,
-            retrieved_chunks=relevant_chunks,
-            technical_details=tech_details,
-            grounding_status=grounding_status
+            citations=result.citations,
+            retrieved_chunks=result.evidence,
+            technical_details=TechnicalDetails(
+                user_query=request.query,
+                vector_candidates_count=len(vector_chunks),
+                llm_model=result.llm_model,
+                llm_provider=result.llm_provider,
+                verification_status=result.status,
+                trace_steps=trace_steps,
+                execution_time_ms=round((time.time() - start_time) * 1000, 2),
+            ),
+            grounding_status=result.status,
         )
 
     def run_advanced_rag(self, request: ChatRequest) -> ChatResponse:
@@ -191,7 +152,7 @@ class RAGPipeline:
         trace_steps.append(RetrievalTraceStep(
             step_number=1,
             title="Query Transformation",
-            description=f"Transformed query for optimal retrieval precision.",
+            description="Transformed query for optimal retrieval precision.",
             detail={"original": request.query, "transformed": transformed_query}
         ))
 
@@ -274,78 +235,30 @@ class RAGPipeline:
             detail={"top_reranked_count": len(reranked_chunks)}
         ))
 
-        # Step 6: Contextual Compression (skipped when evidence is insufficient)
-        if not reranked_chunks:
-            compressed_chunks = []
-            answer_text = insufficient_answer(request.query)
-            citations = []
-            trace_steps.append(RetrievalTraceStep(
-                step_number=6,
-                title="Relevance Gate",
-                description="No retrieved chunk was semantically relevant evidence for this question. Answer generation was skipped.",
-                detail={"accepted_context": 0}
-            ))
-        else:
-            compressed_chunks = self.compressor.compress_chunks(
-                query=transformed_query,
-                chunks=reranked_chunks
+        # Step 6: Contextual compression of the rows that passed the gate
+        compressed_chunks = []
+        if reranked_chunks:
+            compressed_chunks = _deduplicate_chunks(
+                self.compressor.compress_chunks(query=transformed_query, chunks=reranked_chunks)
             )
-            compressed_chunks = _deduplicate_chunks(compressed_chunks)
-            trace_steps.append(RetrievalTraceStep(
-                step_number=6,
-                title="Contextual Compression",
-                description=f"Stripped non-essential text sentences, leaving focused unique evidence.",
-                detail={"compressed_chunks_count": len(compressed_chunks)}
-            ))
+        trace_steps.append(RetrievalTraceStep(
+            step_number=6,
+            title="Contextual Compression" if reranked_chunks else "Relevance Gate",
+            description=(
+                "Stripped non-essential sentences, leaving focused unique evidence." if reranked_chunks
+                else "No retrieved row was relevant to this question; answer generation was skipped."
+            ),
+            detail={"compressed_chunks_count": len(compressed_chunks)},
+        ))
 
-            # Step 7: Answer Generation — relevant context only
-            answer_text, citations = self.llm_client.generate_answer(
-                query=transformed_query,
-                context_chunks=compressed_chunks,
-                llm_provider=request.llm_provider,
-                llm_model=request.llm_model,
-                chat_history=request.chat_history,
-            )
+        # Steps 7-8: grounded answer from the compressed evidence, then verification
+        result = generate_grounded_answer(transformed_query, compressed_chunks, request, self.llm_client)
         trace_steps.append(RetrievalTraceStep(
             step_number=7,
-            title="Grounded Answer Generation",
-            description=f"Synthesized response with inline bracketed citations.",
-            detail={"citations_count": len(citations)}
+            title="Grounded Answer + Verification",
+            description=f"{result.llm_provider or 'No LLM call'} ({result.llm_model}); status: {result.status}.",
+            detail=result.verification,
         ))
-
-        # Step 8: Verification Step
-        ver_result = self.verifier.verify_answer(
-            query=transformed_query,
-            answer=answer_text,
-            retrieved_chunks=compressed_chunks,
-            citations=citations,
-            requested_document_ids=request.document_ids
-        )
-        if not ver_result["grounded"]:
-            citations = []
-            compressed_chunks = []
-            if "Contaminated" in ver_result["status"]:
-                answer_text = insufficient_answer(request.query)
-            if ver_result["status"] != "Insufficient Evidence":
-                # User-facing badge: retrieved≠relevant, including empty / contaminated context
-                ver_result = {
-                    **ver_result,
-                    "status": "Insufficient Evidence",
-                    "grounded": False,
-                }
-            if "could not find" not in answer_text.lower() and "couldn't find" not in answer_text.lower() and "do not contain" not in answer_text.lower():
-                answer_text = insufficient_answer(request.query)
-
-        trace_steps.append(RetrievalTraceStep(
-            step_number=8,
-            title="Source Grounding Verification",
-            description=f"Verification Status: {ver_result['status']}.",
-            detail=ver_result
-        ))
-
-        if self.llm_client.last_used_provider == FALLBACK_PROVIDER and not is_refusal_only(answer_text):
-            ver_result = {**ver_result, "status": FALLBACK_STATUS}
-
         elapsed_ms = round((time.time() - start_time) * 1000, 2)
 
         tech_details = TechnicalDetails(
@@ -356,19 +269,19 @@ class RAGPipeline:
             fused_candidates_count=len(fused_chunks),
             reranked_top_count=len(reranked_chunks),
             compressed_chunks_count=len(compressed_chunks),
-            llm_model=self.llm_client.last_used_model,
-            llm_provider=self.llm_client.last_used_provider,
-            verification_status=ver_result["status"],
+            llm_model=result.llm_model,
+            llm_provider=result.llm_provider,
+            verification_status=result.status,
             trace_steps=trace_steps,
             execution_time_ms=elapsed_ms
         )
 
         return ChatResponse(
             query=request.query,
-            answer=answer_text,
+            answer=result.answer,
             retrieval_mode=RetrievalMode.ADVANCED_RAG,
-            citations=citations,
-            retrieved_chunks=compressed_chunks,
+            citations=result.citations,
+            retrieved_chunks=result.evidence,
             technical_details=tech_details,
-            grounding_status=ver_result["status"]
+            grounding_status=result.status
         )

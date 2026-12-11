@@ -90,11 +90,9 @@ MAX_QUERY_CHARS = 2000
 class ChatRequest(BaseModel):
     query: str = Field(..., max_length=MAX_QUERY_CHARS)
     retrieval_mode: RetrievalMode = RetrievalMode.ADVANCED_RAG
-    chunking_strategy: ChunkingStrategy = ChunkingStrategy.FIXED_SIZE
     document_ids: Optional[List[str]] = None
     user_scoped: bool = False   # True when user explicitly named/selected a specific document
     top_k: int = Field(default=5, ge=1, le=20)
-    conversation_id: Optional[str] = None
     llm_provider: Optional[str] = None
     llm_model: Optional[str] = None
     chat_history: Optional[List[Dict[str, str]]] = None

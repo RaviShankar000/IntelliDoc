@@ -1,11 +1,8 @@
-import os
 import json
 import math
 import threading
-from pathlib import Path
-from typing import List, Dict, Any, Optional
+from typing import List, Optional
 import chromadb
-from chromadb.config import Settings as ChromaSettings
 from app.config import settings
 from app.models.schemas import DocumentChunk
 import logging
@@ -115,7 +112,7 @@ class VectorStore:
             return
         
         import gc
-        # Use very small batches to stay within Railway's 512MB RAM limit:
+        # Small batches keep peak memory low on 512 MB hosts:
         # - embed_batch=16: ~10MB peak tensor RAM per call
         # - upsert_batch=50: small ChromaDB write transactions
         embed_batch = 16

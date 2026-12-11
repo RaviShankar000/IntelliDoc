@@ -43,7 +43,7 @@ export default function EvaluationPage() {
       <div>
         <h1 className="text-lg font-medium text-[#ECECEC]">Retrieval & Answer Quality Evaluation</h1>
         <p className="text-xs text-[#8E8E8E] mt-0.5">
-          Compare Basic Vector RAG, Advanced Hybrid RAG (Vector + BM25 + Rerank), and 7-Node Agentic RAG side-by-side.
+          Compare Basic Vector RAG, Advanced Hybrid RAG (Vector + BM25 + Rerank), and multi-step Agentic RAG side-by-side.
         </p>
       </div>
 
