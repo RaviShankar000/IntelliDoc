@@ -51,3 +51,30 @@ def test_partial_answer_with_citations_is_not_treated_as_a_refusal():
     refusal = "I could not find this information in the provided dataset."
     assert is_refusal(refusal) and not is_refusal(partial)
     assert AnswerVerifier().verify_answer("q", refusal, [chunk], [])["status"] == "Insufficient Evidence"
+
+
+def test_refusals_explain_which_check_refused():
+    from app.models.schemas import ChatRequest
+    from app.rag import grounded_answer as ga
+
+    class FakeLLM:
+        def __init__(self, answer):
+            self.answer, self.last_used_provider, self.last_used_model = answer, "groq", "test-model"
+
+        def generate_answer(self, query, context_chunks, **_):
+            return self.answer, CITES
+
+    req = ChatRequest(query="tuition?")
+    no_rows = ga.generate_grounded_answer("tuition?", [], req, FakeLLM("unused"))
+    assert no_rows.refusal_reason == ga.REASON_NO_MATCH
+
+    llm_refused = ga.generate_grounded_answer(
+        "tuition?", [CHUNK], req, FakeLLM("I could not find this information in the provided dataset."))
+    assert llm_refused.refusal_reason == ga.REASON_NOT_IN_ROWS
+
+    fake_citation = ga.generate_grounded_answer("tuition?", [CHUNK], req, FakeLLM("Tuition is $6,200 [7]."))
+    assert fake_citation.refusal_reason == ga.REASON_UNTRACEABLE
+    assert fake_citation.answer.startswith("I could not find")
+
+    answered = ga.generate_grounded_answer("tuition?", [CHUNK], req, FakeLLM("Tuition is $6,200 [1]."))
+    assert answered.refusal_reason is None and answered.status == "Fully Supported"

@@ -635,3 +635,4 @@ div[data-testid="stColumn"]:has(.id-sb-toggle-marker) + div[data-testid="stColum
     height: 40px !important; padding: 0 16px !important;
 }
 .st-key-compare_modes button:hover, .st-key-run_benchmark button:hover { background-color: #2A2A2A !important; }
+.id-refusal-reason { font-size: 12px; color: #8E8E8E; margin: -2px 0 6px 0; }

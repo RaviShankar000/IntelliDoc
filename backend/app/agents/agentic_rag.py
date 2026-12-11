@@ -37,6 +37,7 @@ class AgentState(TypedDict):
     document_ids: Optional[List[str]]
     user_scoped: bool
     request: ChatRequest
+    refusal_reason: Optional[str]
     llm_provider: Optional[str]
     llm_model: Optional[str]
     chat_history: Optional[List[Dict[str, str]]]
@@ -81,6 +82,7 @@ class AgenticRAGGraph:
             "document_ids": request.document_ids,
             "user_scoped": request.user_scoped,
             "request": request,
+            "refusal_reason": None,
             "llm_provider": request.llm_provider,
             "llm_model": request.llm_model,
             "chat_history": request.chat_history,
@@ -145,7 +147,8 @@ class AgenticRAGGraph:
             grounding_status=(
                 state["verification_status"] if state["verification_status"] == FALLBACK_STATUS
                 else f"Agentic Grounded ({state['verification_status']})"
-            )
+            ),
+            refusal_reason=state["refusal_reason"],
         )
 
     def _node_analyze_query(self, state: AgentState) -> AgentState:
@@ -298,6 +301,7 @@ class AgenticRAGGraph:
         state["citations"] = result.citations
         state["compressed_context"] = result.evidence
         state["verification_status"] = result.status
+        state["refusal_reason"] = result.refusal_reason
         state["trace_steps"].append(RetrievalTraceStep(
             step_number=len(state["trace_steps"]) + 1,
             title="Agent: Grounded Answer + Verification",

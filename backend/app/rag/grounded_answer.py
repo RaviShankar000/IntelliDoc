@@ -36,6 +36,21 @@ class GroundedAnswer:
     verification: Dict[str, Any] = field(default_factory=dict)
     llm_model: str = SKIPPED_LLM_MODEL
     llm_provider: Optional[str] = None
+    refusal_reason: Optional[str] = None
+
+
+REASON_NO_MATCH = "No row in the dataset matched this question closely enough, so the model wasn't asked."
+REASON_NOT_IN_ROWS = "Some rows looked related, but none of them contains this answer."
+REASON_UNTRACEABLE = "The model's answer couldn't be traced back to the retrieved rows, so it was withheld."
+REASON_OTHER_DOCUMENT = "The answer relied on rows outside the selected document, so it was withheld."
+
+
+def _refusal_reason(verification_status: str) -> str:
+    if "Contaminated" in verification_status:
+        return REASON_OTHER_DOCUMENT
+    if verification_status.startswith("Rejected"):
+        return REASON_UNTRACEABLE
+    return REASON_NOT_IN_ROWS
 
 
 def generate_grounded_answer(
@@ -60,6 +75,7 @@ def generate_grounded_answer(
             status="Insufficient Evidence",
             verification={"status": "Insufficient Evidence", "grounded": False,
                           "reason": "No retrieved row passed the relevance gate."},
+            refusal_reason=REASON_NO_MATCH,
         )
 
     answer, citations = llm_client.generate_answer(
@@ -78,7 +94,9 @@ def generate_grounded_answer(
         requested_document_ids=request.document_ids,
     )
     status = verification["status"]
+    refusal_reason = None
     if not verification["grounded"]:
+        refusal_reason = _refusal_reason(status)
         answer, citations, evidence, status = insufficient_answer(query), [], [], "Insufficient Evidence"
     elif llm_client.last_used_provider == FALLBACK_PROVIDER:
         status = FALLBACK_STATUS
@@ -91,6 +109,7 @@ def generate_grounded_answer(
         verification=verification,
         llm_model=llm_client.last_used_model,
         llm_provider=llm_client.last_used_provider,
+        refusal_reason=refusal_reason,
     )
 
 
@@ -140,4 +159,5 @@ def answer_from_candidates(
             execution_time_ms=round((time.time() - start_time) * 1000, 2),
         ),
         grounding_status=result.status,
+        refusal_reason=result.refusal_reason,
     )

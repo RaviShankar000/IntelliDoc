@@ -113,6 +113,7 @@ class ChatResponse(BaseModel):
     retrieved_chunks: List[DocumentChunk] = []
     technical_details: TechnicalDetails
     grounding_status: str = "Grounded in documents"
+    refusal_reason: Optional[str] = None  # plain-language reason when the answer is a refusal
 
 class StrategyResult(BaseModel):
     mode: RetrievalMode

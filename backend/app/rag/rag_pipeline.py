@@ -127,6 +127,7 @@ class RAGPipeline:
                 execution_time_ms=round((time.time() - start_time) * 1000, 2),
             ),
             grounding_status=result.status,
+            refusal_reason=result.refusal_reason,
         )
 
     def run_advanced_rag(self, request: ChatRequest) -> ChatResponse:
@@ -283,5 +284,6 @@ class RAGPipeline:
             citations=result.citations,
             retrieved_chunks=result.evidence,
             technical_details=tech_details,
-            grounding_status=result.status
+            grounding_status=result.status,
+            refusal_reason=result.refusal_reason,
         )
