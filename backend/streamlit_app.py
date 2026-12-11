@@ -736,7 +736,7 @@ def main():
                         st.caption(
                             f"Grounding: `{res.grounding_status}` · "
                             f"Latency: `{res.technical_details.execution_time_ms} ms` · "
-                            f"Top Sim: `{f'{top_sim:.3f}' if top_sim is not None else 'n/a'}`"
+                            f"Top similarity: `{f'{top_sim:.2f}' if top_sim is not None else 'n/a'}`"
                         )
                         st.markdown(res.answer.replace("$", "\\$"))
 
