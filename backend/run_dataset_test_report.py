@@ -11,6 +11,7 @@ Basic, Advanced and Agentic RAG on the same questions.
 Usage (uses the LLM configured in backend/.env, e.g. GROQ_API_KEY):
     cd backend && python run_dataset_test_report.py              # Hybrid RAG (default mode)
     cd backend && python run_dataset_test_report.py --all-modes  # also Basic and Agentic
+    cd backend && python run_dataset_test_report.py --compare-models  # also rerun on the backup model
 
 Groq's free tier allows ~8,000 tokens per minute (about 5 answers). If an answer
 comes back from the offline fallback because of that limit, the question is
@@ -47,10 +48,14 @@ RATE_LIMIT_PAUSE_S = 30
 MAX_ATTEMPTS = 4
 
 
-def _ask(runner, case, mode):
+SMALL_MODEL = "openai/gpt-oss-20b"
+
+
+def _ask(runner, case, mode, llm_model=None):
     """Run one question; if the LLM was rate-limited (offline fallback used), wait and retry."""
     for attempt in range(MAX_ATTEMPTS):
-        resp = runner(ChatRequest(query=case["question"], retrieval_mode=mode, top_k=5))
+        resp = runner(ChatRequest(query=case["question"], retrieval_mode=mode, top_k=5,
+                                  llm_provider="groq" if llm_model else None, llm_model=llm_model))
         if resp.technical_details.llm_provider != FALLBACK_PROVIDER:
             return resp
         if attempt < MAX_ATTEMPTS - 1:
@@ -174,6 +179,36 @@ def main():
             f"| {i} | {r['Type']} | {_esc(r['Question'])} | {_esc(r['Tests'] or '-')} | {_esc(r['Expected'])} | "
             f"{_esc(r['Actual Answer'])} | {_esc(sources)} | {scores} | {_yes(r['Grounded Correctly'])} | {_esc(note)} |"
         )
+
+    if "--compare-models" in sys.argv:
+        small_rows = [
+            score_response(case, _ask(runners[RetrievalMode.ADVANCED_RAG], case, RetrievalMode.ADVANCED_RAG, SMALL_MODEL))
+            for case in BENCHMARK_CASES
+        ]
+        small = summarize(small_rows)
+        print(f"{SMALL_MODEL}: grounded {small['grounded_correctly']}/{small['questions']}")
+        lines += [
+            "",
+            f"## Same questions on a smaller model (`{SMALL_MODEL}`)",
+            "",
+            "The app falls back to this model when the main one is rate-limited. Running the same 21 questions "
+            "through the same pipeline shows how much of the grounding comes from the pipeline and how much from the model.",
+            "",
+            "| Model | Correctly grounded | Refused when it should |",
+            "|---|---:|---:|",
+            f"| `{llm_used.split(':', 1)[-1] if llm_used else 'main model'}` | {adv['grounded_correctly']}/{adv['questions']} | {adv['refusal_accuracy']}% |",
+            f"| `{SMALL_MODEL}` | {small['grounded_correctly']}/{small['questions']} | {small['refusal_accuracy']}% |",
+            "",
+        ]
+        diffs = [(i, a, b) for i, (a, b) in enumerate(zip(adv_rows, small_rows), start=1)
+                 if a["Grounded Correctly"] != b["Grounded Correctly"]]
+        if diffs:
+            lines += ["Questions where the two models differ:", "", "| # | Question | Main model | Smaller model |", "|---:|---|---|---|"]
+            lines += [f"| {i} | {_esc(a['Question'])} | {_esc(a['Note'])} | {_esc(b['Note'])} |" for i, a, b in diffs]
+        else:
+            lines.append("Both models were correctly grounded on every question."
+                         if adv["grounded_correctly"] == adv["questions"]
+                         else "The two models failed exactly the same questions (see Failures below).")
 
     failures = [
         (label, i, r) for mode, label in MODES
