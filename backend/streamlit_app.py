@@ -278,6 +278,9 @@ def render_assistant_message(content: str, meta: Optional[Dict]):
         parts.append(f'<span class="id-latency">· {latency} ms</span>')
     if parts:
         st.markdown(f'<div class="id-meta-row">{"".join(parts)}</div>', unsafe_allow_html=True)
+    reason = (meta or {}).get("refusal_reason")
+    if reason:
+        st.markdown(f'<div class="id-refusal-reason">Why: {html.escape(reason)}</div>', unsafe_allow_html=True)
 
     # Streamlit renders text between two $ signs as LaTeX, which swallowed amounts
     # like "$6,200 ... $9,800" (and the spaces between them). Show $ literally.
@@ -288,7 +291,7 @@ def render_assistant_message(content: str, meta: Optional[Dict]):
         for c in meta["citations"]:
             unit = f"Row {c['page_number']}" if c.get("row_data") else f"Page {c['page_number']}"
             sim = (
-                f'<span class="id-cite-sim">Sim {(c["similarity_score"] * 100):.0f}%</span>'
+                f'<span class="id-cite-sim" title="Cosine similarity between the question and this row (0 to 1). Not a confidence score.">similarity {c["similarity_score"]:.2f}</span>'
                 if c.get("similarity_score") is not None
                 else ""
             )
@@ -678,6 +681,7 @@ def main():
                                 "llm_provider": tech.llm_provider,
                                 "llm_model": tech.llm_model,
                                 "latency_ms": tech.execution_time_ms,
+                                "refusal_reason": resp.refusal_reason,
                                 "citations": [c.model_dump() for c in resp.citations],
                                 "chunks": chunks_dump,
                             },

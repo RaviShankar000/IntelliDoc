@@ -59,6 +59,10 @@ export default function MessageBubble({ message, isLastUser, userRef }) {
           )}
         </div>
 
+        {response?.refusal_reason && (
+          <div className="text-[11px] text-[#8E8E8E] -mt-1 mb-2">Why: {response.refusal_reason}</div>
+        )}
+
         {/* Answer Content */}
         <div className="text-[#ECECEC] text-sm whitespace-pre-wrap leading-relaxed">
           {answer}
@@ -82,7 +86,7 @@ export default function MessageBubble({ message, isLastUser, userRef }) {
                   </span>
                   {c.similarity_score !== null && c.similarity_score !== undefined && (
                     <span className="text-[10px] text-[#10b981] bg-[#171717] px-1.5 py-0.5 rounded">
-                      Sim {(c.similarity_score * 100).toFixed(0)}%
+                      similarity {c.similarity_score.toFixed(2)}
                     </span>
                   )}
                 </button>

@@ -119,7 +119,7 @@ export default function EvaluationPage() {
                     </span>
                     {topSim !== null && topSim !== undefined && (
                       <span className="px-2 py-0.5 rounded bg-[#212121] border border-[#383838] text-[#10b981]">
-                        Top Sim: {(topSim * 100).toFixed(1)}%
+                        Top similarity: {topSim.toFixed(2)}
                       </span>
                     )}
                   </div>
