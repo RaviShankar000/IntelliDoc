@@ -114,3 +114,15 @@ def test_groq_main_model_used_when_available(monkeypatch):
     answer, _ = client.generate_answer("q", [make_chunk("doc_a", "text")], llm_provider="groq")
     assert answer == "fine [1]" and calls == ["openai/gpt-oss-120b"]
     assert client.last_used_model == "openai/gpt-oss-120b"
+
+
+def test_provider_without_api_key_is_reported_as_fallback(monkeypatch):
+    """Following .env.example (LLM_PROVIDER=groq) without a key must not make the
+    UI claim Groq is answering while the offline fallback replies."""
+    from app.llm import llm_client as lc
+
+    monkeypatch.setattr(lc.settings, "LLM_PROVIDER", "groq")
+    monkeypatch.setattr(lc.settings, "GROQ_API_KEY", "")
+    assert lc.LLMClient().resolve_provider_and_model(None, None)[0] == "fallback"
+    monkeypatch.setattr(lc.settings, "GROQ_API_KEY", "test-key")
+    assert lc.LLMClient().resolve_provider_and_model(None, None)[0] == "groq"

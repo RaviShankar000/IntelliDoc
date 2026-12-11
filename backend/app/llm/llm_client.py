@@ -124,6 +124,16 @@ class LLMClient:
             else:
                 provider = "fallback"
 
+        # A hosted provider without its API key can't answer; say so instead of
+        # showing its name in the UI while the offline fallback replies.
+        missing_key = {
+            "groq": not settings.GROQ_API_KEY.strip(),
+            "openrouter": not settings.OPENROUTER_API_KEY.strip(),
+            "huggingface": not settings.HF_API_KEY.strip(),
+        }
+        if missing_key.get(provider):
+            return "fallback", "local-extractive-fallback"
+
         if provider == "groq":
             return "groq", llm_model or settings.GROQ_MODEL
         if provider == "ollama":

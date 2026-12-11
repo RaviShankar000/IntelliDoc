@@ -192,7 +192,7 @@ STRICT RULES:
 6. Cite supporting sources inline using bracketed numbers such as [1], [2].
 ```
 
-(from `generate_answer()` in `backend/app/llm/llm_client.py`; all three modes use this same prompt)
+(from `generate_answer()` in `backend/app/llm/llm_client.py`; Basic, Hybrid and Agentic mode all use this prompt)
 
 The user message is just the question followed by the numbered rows:
 
@@ -206,7 +206,7 @@ RETRIEVED CONTEXT:
 YOUR ANSWER:
 ```
 
-Model settings: temperature 0.1 (so answers stick closely to the context and don't vary much between runs), a 30-second request timeout, and up to 3 retries on rate limits or server errors. Rules 3 and 4 came from testing: with only rule 2, the model refused the whole question "What is the B.Tech fee and the parking fee?" instead of answering the half it could, and refused "Why does the library close at 6 PM?" instead of correcting the time.
+Model settings: temperature 0.1 (so answers stick closely to the context and don't vary much between runs) and a 30-second request timeout. On a rate limit the main model gets one retry and then the backup model takes over (see Error handling below). Rules 3 and 4 came from testing: with only rule 2, the model refused the whole question "What is the B.Tech fee and the parking fee?" instead of answering the half it could, and refused "Why does the library close at 6 PM?" instead of correcting the time.
 
 While testing I noticed the prompt alone isn't always enough. If you ask "Who won the 2022 World Cup?", vector search still returns the five "closest" FAQ rows (they're just not related), and a big LLM is sometimes tempted to answer anyway. So I added two checks around the LLM:
 
@@ -218,7 +218,7 @@ While testing I noticed the prompt alone isn't always enough. If you ask "Who wo
 
    What it can't catch: a made-up claim with no numbers in it ("tuition includes a free laptop [1]") still passes, because checking that would need a second model to judge the sentence. The prompt and the relevance check are what prevent those.
 
-Every answer in the UI is labelled Grounded Answer (with citations) or Insufficient Evidence.
+Every answer in the UI carries a label: a green Grounded Answer (with citations), an amber Partially Supported when a number isn't in the sources, Insufficient Evidence for a refusal, or Unverified (LLM unavailable) when no model could answer.
 
 Two smaller things also help retrieval stay clean:
 
@@ -333,7 +333,7 @@ python run_retrieval_eval.py      # writes ../RETRIEVAL_REPORT.md
 
 ### Automated tests
 
-There are 94 pytest tests covering ingestion and cleaning (including near-duplicates and bad files), retrieval, spelling correction, citations, the refusal behaviour, partial answers, the answer check against fake citations and numbers, two Streamlit sessions not sharing data, the benchmark scoring and so on. They run offline (no API key needed) against a temporary database:
+There are 95 pytest tests covering ingestion and cleaning (including near-duplicates and bad files), retrieval, spelling correction, citations, the refusal behaviour, partial answers, the answer check against fake citations and numbers, two Streamlit sessions not sharing data, the benchmark scoring and so on. They run offline (no API key needed) against a temporary database:
 
 ```bash
 cd backend
@@ -349,7 +349,7 @@ python -m pytest -q
 
 - Python 3.9 or newer (I developed on 3.9.6; the hosted copies run on 3.11 and newer)
 - A free Groq API key from https://console.groq.com/keys (or Ollama running locally, see below)
-- About 500 MB of disk for the two small models, which download automatically on first run
+- About 2 GB of disk: the Python packages (mostly PyTorch) plus the two small models, which download automatically on first run
 
 ### Steps
 
@@ -383,7 +383,7 @@ Then in `.env` set `LLM_PROVIDER=ollama` (and `OLLAMA_MODEL=llama3.2`), or just 
 
 ### Without any API key
 
-If no LLM is configured the app still runs: it falls back to returning the retrieved rows directly ("Based on the retrieved evidence: ...") and the header shows "Local Grounded". Useful for checking retrieval, but use Groq or Ollama for real answers.
+If no LLM is configured the app still runs: the header shows "Local Grounded", and instead of an answer you get the closest rows with the note "The AI model is not available right now … they may not answer your question", labelled Unverified (LLM unavailable). Questions with no relevant rows are still refused. Useful for checking retrieval, but use Groq or Ollama for real answers.
 
 ### Main settings (`backend/.env`)
 
@@ -395,7 +395,7 @@ If no LLM is configured the app still runs: it falls back to returning the retri
 | `OLLAMA_BASE_URL` / `OLLAMA_MODEL` | `http://localhost:11434` / `llama3.2` | Local Ollama |
 | `HF_API_KEY` / `HF_MODEL` | – / `meta-llama/Llama-3.1-8B-Instruct` | Hugging Face Inference API |
 | `EMBEDDING_MODEL` | `all-MiniLM-L6-v2` | Sentence Transformers model |
-| `DEBUG_MODE` | `false` | Print retrieval scores and relevance decisions to the console |
+| `DEBUG_MODE` | `false` | Log retrieval scores and relevance decisions to the console |
 
 ---
 
